@@ -1,0 +1,253 @@
+// Foraging: the behaviour from which trails, shortest paths and source switching all emerge.
+// No part of this code knows about paths. An ant smells, turns, walks and drops chemical.
+import {
+  L_DRY,
+  L_NONE,
+  L_SUBSTRATE,
+  L_WET,
+  LAYER_HOME,
+  S_HOME,
+  S_RETURN,
+  S_SEARCH,
+} from '../data/constants.js';
+import { deposit } from '../pheromone/field.js';
+import { rand } from '../sim/rng.js';
+import { anyNeighbour } from './spatial.js';
+import { angleDiff, lineClear, stepForward, steerByField, WALL_MEMORY } from './move.js';
+import { takeFromResource } from '../surface/resources.js';
+
+/** Within this range an ant can see or feel the entrance and walks straight in. */
+const HOME_SIGHT = 9;
+const ARRIVE_RADIUS = 1.5;
+/** Fraction of its heading error an ant corrects per tick when following a memory or a vector. */
+const MEMORY_PULL = 0.18;
+const VECTOR_NO_TRAIL = 0.45;
+const VECTOR_ON_TRAIL = 0.1;
+/** Laden ants turn less. This asymmetry is half of the Couzin and Franks lane mechanism. */
+const LADEN_TURN = 0.5;
+const LADEN_SPEED = 0.88;
+const AVOID_RADIUS = 2;
+const AVOID_TURN = 0.5;
+const AVOID_PERIOD = 3;
+const MEMORY_REACHED = 4;
+/** Below this concentration an ant does not consider itself to be on a trail. */
+const TRAIL_PRESENT = 0.05;
+const POLARISE = 0.05;
+/**
+ * A trail this strong was laid by many ants and is trusted over wall following. Below it the ant
+ * uses Bug2-style commitment: stay on the wall until closer to home than where it hit it, because
+ * otherwise the vector drags it back into any obstacle lying across the way home.
+ */
+const TRAIL_STRONG = 1;
+const SEARCH_LIMIT_FACTOR = 3.5;
+
+const decayed = (world, steps) =>
+  world.params.depositBase * Math.exp(-steps / world.params.depositDecay);
+
+/**
+ * Unladen ants give way to laden ones. On a busy trail this pushes outbound ants off the centre
+ * line, and traffic separates into lanes with no rule that mentions lanes.
+ */
+function avoidOncoming(world, i) {
+  const A = world.ants;
+  if ((i + world.tick) % AVOID_PERIOD !== 0) return;
+  const hi = A.h[i];
+  const cosH = Math.cos(hi);
+  const sinH = Math.sin(hi);
+  const xi = A.x[i];
+  const yi = A.y[i];
+  const colony = A.colony[i];
+  anyNeighbour(world, i, AVOID_RADIUS, (j) => {
+    if (A.colony[j] !== colony || A.state[j] !== S_RETURN || A.load[j] <= 0) return false;
+    const dx = A.x[j] - xi;
+    const dy = A.y[j] - yi;
+    if (dx * cosH + dy * sinH <= 0) return false;
+    // Turn away from the side the other ant is on.
+    A.h[i] = hi + (dx * -sinH + dy * cosH > 0 ? -AVOID_TURN : AVOID_TURN);
+    return true;
+  });
+}
+
+/** Picks up as much as the ant can carry and turns for home. */
+export function harvest(world, i, r) {
+  const A = world.ants;
+  const colony = world.colonies[A.colony[i]];
+  const speciesCapacity = colony.species.capacity * world.params.loadCapacity * A.size[i];
+  const got = takeFromResource(world, r, speciesCapacity);
+  if (got <= 0) return false;
+  colony.ledger.foraged += got;
+  colony.dayForaged += got;
+  if (r.load === L_DRY || r.load === L_WET || r.load === L_SUBSTRATE) A.loadType[i] = r.load;
+  A.load[i] = got;
+  A.loadQ[i] = r.quality;
+  A.memX[i] = r.x;
+  A.memY[i] = r.y;
+  A.memQ[i] = r.quality;
+  A.target[i] = r.id;
+  if (r.discoveredBy === 0) {
+    r.discoveredBy = colony.id + 1;
+    world.chronicleEvents.push({
+      type: 'sourceFound',
+      kind: r.kind,
+      x: r.x,
+      y: r.y,
+      colony: colony.id,
+      id: r.id,
+      tick: world.tick,
+    });
+  }
+  if (world.tripLog)
+    world.tripLog.push({ tick: world.tick, kind: 'out', len: A.tripLen[i], id: r.id });
+  A.steps[i] = 0;
+  A.tripLen[i] = 0;
+  A.wall[i] = 0;
+  A.h[i] += Math.PI;
+  A.state[i] = S_RETURN;
+  return true;
+}
+
+/**
+ * A chemical trail has no arrow on it, and its gradient over a few cells is tiny. Real foragers
+ * get the direction from path integration: they know which way is away from the nest, and those
+ * that remember a food site know which way that is. Without this, ants walk trails both ways.
+ */
+function polariseOnTrail(world, i) {
+  const A = world.ants;
+  const x = A.x[i];
+  const y = A.y[i];
+  const a =
+    A.memQ[i] > 0
+      ? Math.atan2(A.memY[i] - y, A.memX[i] - x)
+      : Math.atan2(y - A.homeY[i], x - A.homeX[i]);
+  A.h[i] += angleDiff(a, A.h[i]) * POLARISE;
+}
+
+/** An unladen ant out on the surface: trail, memory or random walk. */
+export function stepSearch(world, i) {
+  const { ants: A, params: p, surface: s, cache } = world;
+  const colony = world.colonies[A.colony[i]];
+  const x = A.x[i];
+  const y = A.y[i];
+  const cell = (y | 0) * s.w + (x | 0);
+  A.steps[i] += 1;
+
+  // Home trail, weaker the further from the nest. Laid on alternate ticks to save work.
+  if ((world.tick + i) & 1) deposit(colony.fields.home, x, y, decayed(world, A.steps[i]));
+
+  const at = cache.resAt[cell];
+  if (at) {
+    const r = world.resources[at - 1];
+    if (r.amount > 0 && colony.species.foodPref[r.kind] > 0 && harvest(world, i, r)) return;
+  }
+
+  const speed = p.antSpeed * colony.species.speed * s.speed[cell] * world.activity;
+  const halo = cache.resHalo[cell];
+  const smelled = halo ? world.resources[halo - 1] : null;
+  let guided = false;
+  if (smelled && smelled.amount > 0 && colony.species.foodPref[smelled.kind] > 0) {
+    // Close enough to smell the food itself, so no trail is needed.
+    if (A.wall[i] === 0) A.h[i] = Math.atan2(smelled.y - y, smelled.x - x);
+    guided = true;
+  } else {
+    const trail = steerByField(world, i, colony.fields.food.a, s.w, s.h);
+    guided = trail >= TRAIL_PRESENT;
+    if (guided && A.wall[i] === 0) polariseOnTrail(world, i);
+    if (trail < TRAIL_PRESENT && A.memQ[i] > 0 && A.wall[i] === 0) {
+      const dx = A.memX[i] - x;
+      const dy = A.memY[i] - y;
+      if (dx * dx + dy * dy < MEMORY_REACHED * MEMORY_REACHED) A.memQ[i] = 0;
+      else A.h[i] += angleDiff(Math.atan2(dy, dx), A.h[i]) * MEMORY_PULL;
+    }
+  }
+  A.h[i] += (rand(world.rng) - 0.5) * p.turnNoise * A.noise[i];
+  avoidOncoming(world, i);
+
+  const hx = A.homeX[i] - x;
+  const hy = A.homeY[i] - y;
+  // Only a lost ant gives up. An ant with a trail under its feet walks as far as the trail goes.
+  if (
+    !guided &&
+    (A.steps[i] > p.searchRadius * SEARCH_LIMIT_FACTOR ||
+      hx * hx + hy * hy > p.searchRadius * p.searchRadius)
+  ) {
+    A.state[i] = S_RETURN;
+    return;
+  }
+  stepForward(world, i, speed, undefined, colony.fields.food.a);
+}
+
+/** Going home, with or without food. Laden ants lay the food trail on the way. */
+export function stepReturn(world, i) {
+  const { ants: A, params: p, surface: s } = world;
+  const colony = world.colonies[A.colony[i]];
+  const x = A.x[i];
+  const y = A.y[i];
+  const cell = (y | 0) * s.w + (x | 0);
+  const laden = A.load[i] > 0;
+  A.steps[i] += 1;
+
+  if (laden) {
+    const q = Math.pow(A.loadQ[i], p.qualityWeight);
+    deposit(colony.fields.food, x, y, decayed(world, A.steps[i]) * q * A.memQ[i]);
+  }
+
+  const hx = A.homeX[i];
+  const hy = A.homeY[i];
+  const dx = hx - x;
+  const dy = hy - y;
+  const d2 = dx * dx + dy * dy;
+  if (d2 < ARRIVE_RADIUS * ARRIVE_RADIUS) {
+    world.arriveHome(world, i);
+    return;
+  }
+
+  const turn = laden ? LADEN_TURN : 1;
+  if (d2 < HOME_SIGHT * HOME_SIGHT && lineClear(s, x, y, hx, hy)) {
+    A.h[i] = Math.atan2(dy, dx);
+  } else {
+    const trail = steerByField(world, i, colony.fields.home.a, s.w, s.h, turn);
+    if (trail >= TRAIL_STRONG) A.wall[i] = 0;
+    else if (A.wall[i] > 0 && d2 >= (A.wallD[i] - 1) * (A.wallD[i] - 1)) A.wall[i] = WALL_MEMORY;
+    if (A.wall[i] === 0) {
+      const k = trail > TRAIL_PRESENT ? p.vectorWeight * VECTOR_ON_TRAIL : VECTOR_NO_TRAIL;
+      A.h[i] += angleDiff(Math.atan2(dy, dx), A.h[i]) * k;
+    }
+    A.h[i] += (rand(world.rng) - 0.5) * p.turnNoise * A.noise[i] * turn;
+  }
+
+  const speed = p.antSpeed * colony.species.speed * s.speed[cell] * (laden ? LADEN_SPEED : 1);
+  stepForward(world, i, speed, undefined, colony.fields.home.a);
+}
+
+/** Abstract-home arrival: used by rival colonies and the benchmark arena. */
+export function arriveAbstractHome(world, i) {
+  const A = world.ants;
+  const colony = world.colonies[A.colony[i]];
+  if (A.load[i] > 0) {
+    if (world.tripLog)
+      world.tripLog.push({ tick: world.tick, kind: 'home', len: A.tripLen[i], id: A.target[i] });
+    colony.stores.dry += A.load[i];
+    A.load[i] = 0;
+    A.loadType[i] = L_NONE;
+  }
+  A.layer[i] = LAYER_HOME;
+  A.state[i] = S_HOME;
+  A.timer[i] = colony.species.homeRest;
+}
+
+/** Back out of an abstract home. */
+export function leaveAbstractHome(world, i) {
+  const A = world.ants;
+  A.layer[i] = 0;
+  A.state[i] = S_SEARCH;
+  A.x[i] = A.homeX[i];
+  A.y[i] = A.homeY[i];
+  A.steps[i] = 0;
+  A.tripLen[i] = 0;
+  A.wall[i] = 0;
+  if (A.memQ[i] > 0 && lineClear(world.surface, A.x[i], A.y[i], A.memX[i], A.memY[i])) {
+    A.h[i] = Math.atan2(A.memY[i] - A.y[i], A.memX[i] - A.x[i]);
+  } else {
+    A.h[i] = rand(world.rng) * 2 * Math.PI;
+  }
+}
