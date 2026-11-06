@@ -119,7 +119,7 @@ export function drawResource(ctx, r, zoom, tick) {
         ctx.ellipse(Math.cos(a) * d, Math.sin(a) * d, zoom * 0.32, zoom * 0.22, a, 0, 6.3);
         ctx.fill();
       }
-      ctx.fillStyle = `rgba(240,220,130,${0.2 + load * 0.45})`;
+      ctx.fillStyle = `rgba(240,220,130,${0.06 + load * 0.16})`;
       ctx.beginPath();
       ctx.arc(0, 0, size * 0.65, 0, 6.3);
       ctx.fill();

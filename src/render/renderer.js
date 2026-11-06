@@ -25,7 +25,7 @@ import {
 import { drawHazard, drawResource } from './sprites.js';
 import { renderSoil, renderTerrain } from './textures.js';
 
-const TERRAIN_SCALE = 4;
+const TERRAIN_SCALE = 6;
 const SOIL_SCALE = 6;
 const OVERLAY_PERIOD_FRAMES = 8;
 const HEAT_PERIOD_FRAMES = 12;
@@ -268,7 +268,7 @@ function atmosphere(r, world) {
   softFocus(r);
   const light = daylight(world.tick);
   const w = world.weather;
-  const dark = (1 - light) * 0.6 + w.rain * 0.14;
+  const dark = (1 - light) * 0.5 + w.rain * 0.14;
   if (dark > 0.01) {
     ctx.fillStyle = `rgba(18,24,56,${dark})`;
     ctx.fillRect(0, 0, r.width, r.height);

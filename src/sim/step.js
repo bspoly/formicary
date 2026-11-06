@@ -4,6 +4,7 @@ import { buildSpatial } from '../ants/spatial.js';
 import { stepCarriedResources } from '../ants/surfaceAnt.js';
 import { stepBrood } from '../brood/brood.js';
 import { applyCommands } from '../player/commands.js';
+import { stepCampaign } from '../player/campaign.js';
 import { stepChronicle } from '../chronicle/chronicle.js';
 import { stepColonyNeeds, updateCounts } from '../colony/demographics.js';
 import { NEED_INTERVAL, PHEROMONE_INTERVAL, TICKS_PER_DAY } from '../data/constants.js';
@@ -73,7 +74,12 @@ export function stepWorld(world) {
     updateCounts(world);
     sampleDay(world);
   }
-  if (flags.chronicle) stepChronicle(world);
+  if (flags.chronicle) {
+    stepCampaign(world);
+    stepChronicle(world);
+  } else {
+    world.chronicleEvents.length = 0;
+  }
 }
 
 export function runTicks(world, n) {

@@ -97,10 +97,13 @@ test('soldier slider shifts the caste mix, through the brood', () => {
 test('marking solid stone fails gracefully and is reported', () => {
   const world = calmWorld({ workers: 100 });
   const nest = world.colonies[0].nest;
-  for (let y = 30; y < 50; y++) for (let x = 50; x < 100; x++) nest.soil[y * nest.w + x] = 4;
+  for (let y = 30; y < 50; y++) {
+    for (let x = 50; x < 100; x++)
+      if (nest.soil[y * nest.w + x] !== 0) nest.soil[y * nest.w + x] = 4;
+  }
   issue(world, { type: 'mark', kind: 'chamber', chamberType: CH_GRAVE, x: 75, y: 40 });
   runTicks(world, DAY);
-  assert.ok(world.chronicleEvents.some((e) => e.type === 'markFailed'));
+  assert.ok(world.chronicle.entries.some((e) => e.key === 'markFailed'));
   checkInvariants(world, assert);
 });
 

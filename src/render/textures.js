@@ -19,6 +19,8 @@ import {
 } from '../data/constants.js';
 import { valueNoise } from '../surface/noise.js';
 
+const EDGE_WOBBLE = 0.3;
+
 function makeCanvas(w, h) {
   const c = document.createElement('canvas');
   c.width = w;
@@ -88,11 +90,19 @@ export function renderTerrain(surface, scale = 4) {
     for (let x = 0; x < pw; x++) {
       const fx = x / scale;
       const fy = y / scale;
-      const warpX = (valueNoise(fx * 0.35, fy * 0.35, 2) - 0.5) * 3.2;
-      const warpY = (valueNoise(fx * 0.35 + 40, fy * 0.35 + 9, 2) - 0.5) * 3.2;
+      const warpX =
+        (valueNoise(fx * 0.35, fy * 0.35, 2) - 0.5) * 3.2 +
+        (valueNoise(fx * 1.7, fy * 1.7, 2) - 0.5) * 1.1;
+      const warpY =
+        (valueNoise(fx * 0.35 + 40, fy * 0.35 + 9, 2) - 0.5) * 3.2 +
+        (valueNoise(fx * 1.7 + 7, fy * 1.7 + 3, 2) - 0.5) * 1.1;
       const cx = Math.max(0, Math.min(w - 1, (fx + warpX) | 0));
       const cy = Math.max(0, Math.min(h - 1, (fy + warpY) | 0));
-      const solidNow = terrain[(fy | 0) * w + (fx | 0)];
+      // Solid things stay close to their true outline, but not on the cell grid. Half a cell of
+      // wobble is enough to hide the squares, and too little to mislead about where ants can walk.
+      const edgeX = Math.max(0, Math.min(w - 1, (fx + warpX * EDGE_WOBBLE) | 0));
+      const edgeY = Math.max(0, Math.min(h - 1, (fy + warpY * EDGE_WOBBLE) | 0));
+      const solidNow = terrain[edgeY * w + edgeX];
       const isSolid =
         solidNow === TR_STONE ||
         solidNow === TR_LOG ||
@@ -109,9 +119,9 @@ export function renderTerrain(surface, scale = 4) {
       const b = base[2];
       if (type === TR_GRASS || type === TR_FLOWERS) {
         // Blade-like streaks.
-        const streak = hash(x >> 1, (y / 5) | 0);
-        k += (streak - 0.5) * 0.36;
-        g += (streak - 0.5) * 34;
+        const streak = valueNoise(fx * 4.5, fy * 0.9, 2);
+        k += (streak - 0.5) * 0.5;
+        g += (streak - 0.5) * 40;
       } else if (type === TR_LITTER) {
         const leaf = valueNoise(fx * 0.8 + 11, fy * 0.8, 2);
         r += (leaf - 0.4) * 80;
@@ -167,13 +177,25 @@ function decorate(ctx, surface, scale) {
         ctx.beginPath();
         ctx.arc(px, py, 1.3, 0, 6.3);
         ctx.fill();
-      } else if ((type === TR_GRASS || type === TR_FLOWERS) && roll < 0.35) {
-        ctx.strokeStyle = `rgba(${90 + roll * 200},${130 + roll * 180},${60 + roll * 70},0.55)`;
-        ctx.lineWidth = 0.8;
-        ctx.beginPath();
-        ctx.moveTo(px, py);
-        ctx.quadraticCurveTo(px + 1.5, py - 3, px + (roll - 0.15) * 14, py - 6);
-        ctx.stroke();
+      } else if ((type === TR_GRASS || type === TR_FLOWERS) && roll < 0.8) {
+        // Several curved blades per cell, so that grass stays grass when you zoom right in.
+        for (let b = 0; b < 3; b++) {
+          const lean = hash(x + b * 31, y * 3) - 0.5;
+          const sx = px + (hash(x * 5, y + b) - 0.5) * scale;
+          const sy = py + (hash(x, y * 5 + b) - 0.5) * scale;
+          const shade = hash(x + b, y + b * 7);
+          ctx.strokeStyle = `rgba(${70 + shade * 70},${110 + shade * 80},${40 + shade * 40},0.75)`;
+          ctx.lineWidth = 0.7 + shade * 0.6;
+          ctx.beginPath();
+          ctx.moveTo(sx, sy);
+          ctx.quadraticCurveTo(
+            sx + lean * 3,
+            sy - scale * 0.7,
+            sx + lean * scale * 2.2,
+            sy - scale * 1.3,
+          );
+          ctx.stroke();
+        }
       } else if ((type === TR_DIRT || type === TR_BARE || type === TR_PATH) && roll < 0.06) {
         ctx.fillStyle = `rgba(${150 + roll * 500},${140 + roll * 400},${120 + roll * 300},0.7)`;
         ctx.beginPath();

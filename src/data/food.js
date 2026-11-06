@@ -14,7 +14,8 @@ export const FOOD_TYPES = {
     radius: 2,
   },
   insect: {
-    name: 'a dead insect',
+    name: 'dead insect',
+    article: 'a ',
     load: L_WET,
     quality: 1.6,
     carry: 'group',
@@ -55,7 +56,7 @@ export const FOOD_TYPES = {
     radius: 3,
   },
   substrate: {
-    name: 'leaf litter for the fungus',
+    name: 'leaf litter',
     load: L_SUBSTRATE,
     quality: 0.5,
     carry: 'cut',

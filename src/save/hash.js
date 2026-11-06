@@ -1,7 +1,7 @@
 // A content hash of the world, for determinism checks and save checksums. It walks the plain-data
 // tree in a fixed order. `cache` and functions are skipped: they are derived, not state.
 
-const SKIP_KEYS = new Set(['cache', 'tripLog']);
+const SKIP_KEYS = new Set(['cache', 'tripLog', 'dirty']);
 
 function mix(h, v) {
   h = Math.imul(h ^ v, 16777619);
@@ -41,7 +41,8 @@ function hashValue(h, v) {
   }
   const keys = Object.keys(v).sort();
   for (const k of keys) {
-    if (SKIP_KEYS.has(k)) continue;
+    // A key holding undefined and a missing key are the same state.
+    if (SKIP_KEYS.has(k) || v[k] === undefined) continue;
     for (let i = 0; i < k.length; i++) h = mix(h, k.charCodeAt(i));
     h = hashValue(h, v[k]);
   }
