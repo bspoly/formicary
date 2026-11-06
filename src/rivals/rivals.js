@@ -32,6 +32,9 @@ const MIN_RESERVE_DAYS = [3, 5, 30, 99];
 const MIN_RAID_WORKERS = 60;
 const RAID_DAILY_CHANCE = 0.035;
 const RAID_DAYS = 1.5;
+const RAID_PARTY_BASE = 8;
+const RAID_PARTY_SHARE = 0.12;
+const RAID_PARTY_MAX = 60;
 const RAID_FIRST_DAY = 100;
 /** A rival's ceiling rises as the world ages, so that a young colony has time to establish. */
 const RIVAL_GROWTH_DAYS = 160;
@@ -161,7 +164,11 @@ function dailyDecisions(world, colony) {
   ) {
     const target = chooseRaidTarget(world, colony);
     if (target) {
-      colony.raid = { target: target.id, until: world.tick + RAID_DAYS * TICKS_PER_DAY };
+      colony.raid = {
+        target: target.id,
+        until: world.tick + RAID_DAYS * TICKS_PER_DAY,
+        slots: Math.min(RAID_PARTY_MAX, RAID_PARTY_BASE + adults * RAID_PARTY_SHARE),
+      };
       world.chronicleEvents.push({
         type: 'raidStarted',
         colony: colony.id,

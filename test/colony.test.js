@@ -91,7 +91,7 @@ test('property: food is conserved and invariants hold in a full world, on any se
       }
       return true;
     }),
-    { numRuns: 4 },
+    { numRuns: 4, endOnFailure: true },
   );
 });
 

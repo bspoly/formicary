@@ -42,6 +42,7 @@ const DIG_SHARE = 0.03;
 const FORAGE_SHARE = 0.32;
 const FARM_LOAD = 12;
 const UNDERTAKE_LOAD = 6;
+const ALARM_STAYS_HOME = 0.8;
 const PANIC_RESERVE_DAYS = 3;
 const PANIC_MULTIPLIER = 2.5;
 const DIG_RESERVE_DAYS = 4;
@@ -104,7 +105,8 @@ export function computeStimuli(world, colony) {
   const warmth = surfaceWarmth(world.weather.temp);
   const light = p.forageNightFactor + (1 - p.forageNightFactor) * daylight(world.tick);
   const rainDamp = 1 - 0.75 * world.weather.rain;
-  const outside = warmth * light * rainDamp;
+  // An alarmed colony keeps its foragers in. Streaming out through a fight helps nobody.
+  const outside = warmth * light * rainDamp * (1 - ALARM_STAYS_HOME * colony.alarm);
 
   // Hunger trumps everything: a colony with days of food left drops other work to go and find some.
   const panic = reserveDays < PANIC_RESERVE_DAYS ? PANIC_MULTIPLIER : 1;
@@ -112,7 +114,8 @@ export function computeStimuli(world, colony) {
   s[T_FORAGE] =
     (p.forageDrive * outside * foodNeed) / (1 + by[T_FORAGE] / (adults * FORAGE_SHARE + 1));
 
-  const scoutNeed = 0.12 + 0.3 * Math.min(2, foodNeed);
+  const boost = colony.scoutBoostUntil > world.tick ? colony.scoutBoost : 1;
+  const scoutNeed = (0.12 + 0.3 * Math.min(2, foodNeed)) * boost;
   s[T_SCOUT] =
     (p.forageDrive * outside * scoutNeed) / (1 + by[T_SCOUT] / (adults * SCOUT_SHARE + 1));
 

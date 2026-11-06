@@ -264,15 +264,16 @@ export function rebuildNav(world, nest) {
 function frontierSources(nest) {
   const out = [];
   const { w, h, plan, soil } = nest;
-  for (let y = 1; y < h - 1; y++) {
-    for (let x = 1; x < w - 1; x++) {
+  const open = (n) => plan[n] > 0 && soil[n] !== SOIL_AIR;
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
       const i = y * w + x;
       if (soil[i] !== SOIL_AIR) continue;
       if (
-        (plan[i + 1] > 0 && soil[i + 1] !== SOIL_AIR) ||
-        (plan[i - 1] > 0 && soil[i - 1] !== SOIL_AIR) ||
-        (plan[i + w] > 0 && soil[i + w] !== SOIL_AIR) ||
-        (plan[i - w] > 0 && soil[i - w] !== SOIL_AIR)
+        (x < w - 1 && open(i + 1)) ||
+        (x > 0 && open(i - 1)) ||
+        (y < h - 1 && open(i + w)) ||
+        (y > 0 && open(i - w))
       ) {
         out.push(i);
       }
@@ -302,6 +303,10 @@ export function randomChamberCell(world, nest, chamber) {
 
 /** The first ready chamber of a type. Prefers the one with the fewest dug cells used. */
 export function firstChamber(nest, type) {
+  if (type === CH_NURSERY && nest.preferredNursery) {
+    const chosen = nest.chambers.find((c) => c.id === nest.preferredNursery && c.state === 'ready');
+    if (chosen) return chosen;
+  }
   for (const c of nest.chambers) if (c.type === type && c.state === 'ready') return c;
   return null;
 }

@@ -33,6 +33,7 @@ const FLOOD_LETHAL = 160;
 const FLOOD_DEPTH = 0.5;
 const ALATE_MIN_ADULTS = 350;
 const ALATE_RATE = 0.05;
+const ALATE_BOOST = 3;
 const GYNE_SHARE = 0.35;
 const EMERGENCY_QUEEN_RATE = 0.2;
 const QUEEN_SIGNAL_LOW = 0.15;
@@ -147,7 +148,7 @@ function chooseCaste(world, colony) {
     (season === SPRING || season === SUMMER) &&
     adults > ALATE_MIN_ADULTS &&
     food > adults * 0.8 &&
-    rand(r) < ALATE_RATE
+    rand(r) < (colony.alateBoostUntil > world.tick ? ALATE_RATE * ALATE_BOOST : ALATE_RATE)
   ) {
     return rand(r) < GYNE_SHARE ? GYNE : MALE;
   }

@@ -146,7 +146,7 @@ test('property: connectivity holds at every stage of growth, on any seed', () =>
       }
       return true;
     }),
-    { numRuns: 3 },
+    { numRuns: 3, endOnFailure: true },
   );
 });
 

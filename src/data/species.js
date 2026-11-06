@@ -29,6 +29,7 @@ export const SPECIES = {
     blurb: 'A generalist. Trails well, farms if the chance arises, and adapts to almost anything.',
     colour: '#2a1a12',
     maxPopulation: 28000,
+    aggression: 0.25,
     polygyne: true,
   },
   raider: {

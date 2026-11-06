@@ -319,7 +319,7 @@ export const TUNABLES = [
   },
   {
     key: 'caveInRisk',
-    def: 0.012,
+    def: 0.008,
     min: 0,
     max: 0.2,
     group: 'nest',
@@ -360,7 +360,7 @@ export const TUNABLES = [
   },
   {
     key: 'antAttack',
-    def: 0.03,
+    def: 0.02,
     min: 0.005,
     max: 0.2,
     group: 'combat',

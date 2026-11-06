@@ -181,7 +181,9 @@ export function startTask(world, i) {
       A.timer[i] = NURSE_SHIFT;
       return;
     case T_DIG:
-      if (!world.cache.frontierOpen && !proposeSite(world, colony)) {
+      // The player's marks are scent on the ground: a digger acts on them ahead of other work.
+      if (nest.marks.length) proposeSite(world, colony);
+      if (!world.cache.frontierOpen && !nest.dirty && !proposeSite(world, colony)) {
         rest(world, i);
         return;
       }
@@ -288,7 +290,7 @@ function maybeMoveBrood(world, i, nest) {
     if (!b.alive[j] || b.carried[j]) continue;
     const cell = (b.y[j] | 0) * nest.w + (b.x[j] | 0);
     const here = nest.chambers.find((c) => c.id === b.chamber[j]);
-    const flooding = nest.water[cell] > 0.2;
+    const flooding = nest.water[cell] > 0.2 || nest.evacuateUntil > world.tick;
     const misplaced = !here || here.type !== CH_NURSERY || here.state === 'collapsed';
     const colder = nest.temp[nursery.cells[0]] > nest.temp[cell] + WARM_ENOUGH_GAIN;
     if (!misplaced && !flooding && !colder) continue;

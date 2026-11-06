@@ -30,7 +30,7 @@ const WATER_DRAIN = 0.004;
 const WATER_MIN = 0.02;
 const ENTRANCE_FLOOD_RADIUS = 2;
 const CAVE_SPAN_REFERENCE = 12;
-const CAVE_FALL_FRACTION = 0.25;
+const CAVE_FALL_FRACTION = 0.1;
 /** Rooms narrower than this hold themselves up. */
 const MIN_CAVE_SPAN = 6;
 

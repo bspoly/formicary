@@ -74,8 +74,6 @@ const SIP_AMOUNT = 0.35;
 const TRUST_GAIN = 0.01;
 const TRUST_LOSS = 0.998;
 const TRUST_MIN = 0.25;
-/** Only part of the colony joins a raid. The rest must still feed it. */
-const RAID_SHARE = 0.4;
 
 const decayed = (world, steps) =>
   world.params.depositBase * Math.exp(-steps / world.params.depositDecay);
@@ -382,8 +380,10 @@ export function leaveAbstractHome(world, i) {
   if (!colony.immortal) reconsiderTask(world, i);
   const task = A.task[i];
   let next = -1;
-  if (colony.raid && rand(world.rng) < colony.species.aggression * RAID_SHARE) next = S_RAID;
-  else if (task === T_FORAGE || task === T_SCOUT) next = S_SEARCH;
+  if (colony.raid && colony.raid.slots > 0 && rand(world.rng) < colony.species.aggression) {
+    colony.raid.slots--;
+    next = S_RAID;
+  } else if (task === T_FORAGE || task === T_SCOUT) next = S_SEARCH;
   else if (task === T_GUARD) next = S_GUARD;
   if (next < 0) {
     A.timer[i] = colony.species.homeRest * 2;

@@ -3,6 +3,7 @@ import { stepAnts } from '../ants/brain.js';
 import { buildSpatial } from '../ants/spatial.js';
 import { stepCarriedResources } from '../ants/surfaceAnt.js';
 import { stepBrood } from '../brood/brood.js';
+import { applyCommands } from '../player/commands.js';
 import { stepChronicle } from '../chronicle/chronicle.js';
 import { stepColonyNeeds, updateCounts } from '../colony/demographics.js';
 import { NEED_INTERVAL, PHEROMONE_INTERVAL, TICKS_PER_DAY } from '../data/constants.js';
@@ -37,6 +38,7 @@ function stepNestFields(world, nest) {
 /** One tick of a world. */
 export function stepWorld(world) {
   world.tick++;
+  applyCommands(world);
   const flags = world.flags;
   const player = world.colonies[0];
   if (flags.weather) stepWeather(world);

@@ -21,6 +21,7 @@ import {
 import { rand } from '../sim/rng.js';
 import { seasonOf } from '../sim/time.js';
 import { addChamber, chamberArea, hasChamber, openCell } from './nest.js';
+import { openPlannedEntrance } from '../player/commands.js';
 
 /** Items of each kind that one cell of the right chamber can comfortably hold. */
 const BROOD_PER_CELL = 2.2;
@@ -44,6 +45,19 @@ const IDEAL_DEPTH = {
 
 const CANDIDATES = 40;
 const ROUTE_ATTEMPTS = 6;
+const MAX_OPEN_SITES = 3;
+/** If a marked spot is impossible (stone, say), the diggers try close by before giving up. */
+const MARK_NUDGES = [
+  [0, 0],
+  [3, 0],
+  [-3, 0],
+  [0, 3],
+  [0, -3],
+  [5, 3],
+  [-5, 3],
+  [5, -3],
+  [-5, -3],
+];
 const CHAMBER_MARGIN = 3;
 const MAX_TUNNEL_LENGTH = 70;
 const WATER_TABLE_AVOID = 80;
@@ -92,8 +106,8 @@ export function chamberNeeds(world, colony) {
   // Adults need somewhere to be. An overcrowded nest pushes outward, into general rooms.
   let area = 0;
   for (const ch of nest.chambers) if (ch.state === 'ready') area += ch.dug;
-  needs[CH_STORE] = Math.max(
-    needs[CH_STORE],
+  needs[CH_HIBERNATE] = Math.max(
+    needs[CH_HIBERNATE],
     (adults / Math.max(1, area * ADULTS_PER_CELL * 4)) * 0.9,
   );
   return needs;
@@ -285,7 +299,14 @@ function processMark(world, colony) {
   if (!mark) return false;
   if (mark.kind === 'chamber') {
     const { rx, ry } = chamberSize(world, colony, mark.type);
-    return !!planChamber(world, colony, mark.type, mark.x, mark.y, rx, ry, true);
+    for (const [dx, dy] of MARK_NUDGES) {
+      if (scoreSite(world, nest, mark.type, mark.x + dx, mark.y + dy, rx, ry) === -Infinity)
+        continue;
+      if (planChamber(world, colony, mark.type, mark.x + dx, mark.y + dy, rx, ry, true))
+        return true;
+    }
+    world.chronicleEvents.push({ type: 'markFailed', chamberType: mark.type, tick: world.tick });
+    return false;
   }
   if (mark.kind === 'tunnel')
     return !!planTunnel(world, colony, mark.x, mark.y, mark.x1, mark.y1, false);
@@ -299,8 +320,8 @@ function processMark(world, colony) {
  */
 export function proposeSite(world, colony) {
   const nest = colony.nest;
-  if (nest.sites.length >= 3) return false;
   if (nest.marks.length && processMark(world, colony)) return true;
+  if (nest.sites.length >= MAX_OPEN_SITES) return false;
   const needs = colony.chamberNeeds ?? chamberNeeds(world, colony);
   let type = -1;
   let top = MIN_NEED;
@@ -365,6 +386,7 @@ export function onCellDug(world, colony, i) {
     site.remaining--;
     if (site.remaining <= 0) {
       nest.sites.splice(nest.sites.indexOf(site), 1);
+      if (chamber.newEntrance) openPlannedEntrance(world, colony, chamber);
       if (chamber.isVent && !chamber.done) {
         chamber.done = true;
         nest.vents.push({ x: chamber.cx, tick: world.tick });
