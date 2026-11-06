@@ -43,6 +43,7 @@ const IDEAL_DEPTH = {
 };
 
 const CANDIDATES = 40;
+const ROUTE_ATTEMPTS = 6;
 const CHAMBER_MARGIN = 3;
 const MAX_TUNNEL_LENGTH = 70;
 const WATER_TABLE_AVOID = 80;
@@ -303,29 +304,30 @@ export function proposeSite(world, colony) {
   const needs = colony.chamberNeeds ?? chamberNeeds(world, colony);
   let type = -1;
   let top = MIN_NEED;
+  const underway = new Set(
+    nest.sites.map((s) => nest.chambers.find((c) => c.id === s.chamberId)?.type),
+  );
   for (const k in needs) {
-    if (needs[k] > top) {
+    if (needs[k] > top && !underway.has(Number(k))) {
       top = needs[k];
       type = Number(k);
     }
   }
   if (type < 0) return false;
   const { rx, ry } = chamberSize(world, colony, type);
-  let bestScore = -Infinity;
-  let bx = 0;
-  let by = 0;
+  const scored = [];
   for (let n = 0; n < CANDIDATES; n++) {
     const cx = Math.floor(rand(world.rng) * (nest.w - 8)) + 4;
     const cy = Math.floor(rand(world.rng) * (nest.h - 8)) + 4;
-    const s = scoreSite(world, nest, type, cx, cy, rx, ry);
-    if (s > bestScore) {
-      bestScore = s;
-      bx = cx;
-      by = cy;
-    }
+    const score = scoreSite(world, nest, type, cx, cy, rx, ry);
+    if (score !== -Infinity) scored.push({ score, cx, cy });
   }
-  if (bestScore === -Infinity) return false;
-  return !!planChamber(world, colony, type, bx, by, rx, ry, false);
+  scored.sort((a, b) => b.score - a.score || a.cy - b.cy || a.cx - b.cx);
+  // The best site may have no clear route to it, so fall back on the next few.
+  for (const s of scored.slice(0, ROUTE_ATTEMPTS)) {
+    if (planChamber(world, colony, type, s.cx, s.cy, rx, ry, false)) return true;
+  }
+  return false;
 }
 
 /** Bookkeeping after a planned cell has been opened. */

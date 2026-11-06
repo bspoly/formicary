@@ -56,6 +56,7 @@ import { onCellDug, proposeSite } from '../nest/digging.js';
 import { rand } from '../sim/rng.js';
 import { reconsiderTask, surfaceWarmth } from './tasks.js';
 import { logHistory } from './pool.js';
+import { placeAnt } from './move.js';
 
 const NEST_SPEED = 1;
 const LOADED_SPEED = 0.8;
@@ -150,8 +151,7 @@ function wander(world, i, nest) {
   if (nx < 0 || ny < 0 || cx >= nest.w || cy >= nest.h) return;
   if (nest.soil[cy * nest.w + cx] === SOIL_AIR) {
     A.h[i] = Math.atan2(ny - A.y[i], nx - A.x[i]);
-    A.x[i] = nx;
-    A.y[i] = ny;
+    placeAnt(A, i, nx, ny);
   }
 }
 

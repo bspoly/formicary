@@ -27,7 +27,7 @@ import {
 } from '../data/constants.js';
 import { killAnt, releaseBridgeCell, releaseCarrier } from './death.js';
 import { harvest } from './forager.js';
-import { angleDiff, cosOf, isBlocked, sinOf, steerByField, stepForward } from './move.js';
+import { angleDiff, cosOf, isBlocked, placeAnt, sinOf, steerByField, stepForward } from './move.js';
 import { logHistory } from './pool.js';
 import { anyNeighbour } from './spatial.js';
 import { deposit } from '../pheromone/field.js';
@@ -284,8 +284,7 @@ export function stepGroupCarry(world, i) {
   const nx = r.x + cosOf(a) * (r.radius + 0.3);
   const ny = r.y + sinOf(a) * (r.radius + 0.3);
   if (!isBlocked(world.surface, nx, ny, BLOCK_SOLID | BLOCK_WATER)) {
-    A.x[i] = nx;
-    A.y[i] = ny;
+    placeAnt(A, i, nx, ny);
     A.h[i] = a + Math.PI;
   }
   if (--A.timer[i] <= 0) {

@@ -53,6 +53,18 @@ const WALL_HUG = 0.1;
 const WALL_SNIFF = 5;
 /** Fraction of the sensor angle an ant actually turns. Smaller means straighter trail walking. */
 const STEER_FRACTION = 0.45;
+const BELOW_CELL_EDGE = 0.999;
+
+/**
+ * Stores a checked position. Positions are Float32, and a double just below a cell boundary can
+ * round up onto it, which would put the ant in the next cell without that cell being checked.
+ */
+export function placeAnt(A, i, x, y) {
+  A.x[i] = x;
+  A.y[i] = y;
+  if ((A.x[i] | 0) !== (x | 0)) A.x[i] = (x | 0) + BELOW_CELL_EDGE;
+  if ((A.y[i] | 0) !== (y | 0)) A.y[i] = (y | 0) + BELOW_CELL_EDGE;
+}
 
 /** Picks the way round an obstacle: towards the stronger scent if any, otherwise at random. */
 function chooseWallSide(world, i, h, guide) {
@@ -86,8 +98,7 @@ export function stepForward(world, i, speed, mask = BLOCK_SOLID | BLOCK_WATER, g
   const nx = A.x[i] + cosOf(h) * speed;
   const ny = A.y[i] + sinOf(h) * speed;
   if (!isBlocked(s, nx, ny, mask)) {
-    A.x[i] = nx;
-    A.y[i] = ny;
+    placeAnt(A, i, nx, ny);
     A.tripLen[i] += speed;
     if (A.wall[i] > 0) {
       A.wall[i]--;
@@ -109,8 +120,7 @@ export function stepForward(world, i, speed, mask = BLOCK_SOLID | BLOCK_WATER, g
     const ty = A.y[i] + sinOf(nh) * speed;
     if (!isBlocked(s, tx, ty, mask)) {
       A.h[i] = nh;
-      A.x[i] = tx;
-      A.y[i] = ty;
+      placeAnt(A, i, tx, ty);
       A.tripLen[i] += speed;
       return true;
     }

@@ -262,7 +262,10 @@ test('queen death: laying stops, an event fires, and young can succeed her', () 
   assert.equal(colony.stats.eggsLaid, afterDeath, 'no eggs without a queen');
   runTicks(world, 20 * DAY);
   // Either the scent faded and stayed faded, or it faded enough that the colony raised a successor.
-  assert.ok(colony.counts.queens > 0 || colony.queenSignal < 0.5, 'scent fades or a queen succeeds');
+  assert.ok(
+    colony.counts.queens > 0 || colony.queenSignal < 0.5,
+    'scent fades or a queen succeeds',
+  );
 });
 
 test('a dead ant is gone from every list', () => {

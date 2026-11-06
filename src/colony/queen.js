@@ -30,7 +30,7 @@ const FOUNDER_WORKERS = 4;
 /** Real founding queens raise a handful of tiny first workers, not as many as they could lay. */
 const FOUNDING_BROOD_LIMIT = 6;
 const QUEEN_APPETITE = 0.7;
-const RESERVE_DAYS_FOR_FULL_RATE = 5;
+const RESERVE_DAYS_FOR_FULL_RATE = 12;
 const BROOD_PER_WORKER_LIMIT = 2;
 const BROOD_FLOOR = 10;
 const MAX_QUEENS = 4;

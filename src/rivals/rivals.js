@@ -220,7 +220,7 @@ export function stepRival(world, colony) {
     colony.home.stolen--;
     birth(world, colony);
   }
-  if (world.tick % TICKS_PER_DAY === 5) dailyDecisions(world, colony);
+  if (world.tick % TICKS_PER_DAY === 0) dailyDecisions(world, colony);
   computeStimuli(world, colony);
   if (colony.home.health <= 0 || (adults === 0 && colony.stores.dry < BIRTH_COST)) {
     extinguish(world, colony, colony.home.health <= 0 ? 'raid' : 'starvation');
