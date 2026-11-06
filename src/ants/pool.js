@@ -44,6 +44,7 @@ export function createAntPool(capacity = MAX_ANTS) {
     wallD: new Float32Array(n),
     side: new Int8Array(n),
     nav: new Uint8Array(n),
+    after: new Uint8Array(n),
     target: new Int32Array(n),
     targetGen: new Uint32Array(n),
     noise: new Float32Array(n),

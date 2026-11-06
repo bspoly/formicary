@@ -1,5 +1,5 @@
 // Seeded RNG (sfc32). State is a plain array so it serialises with the world.
-// All sim randomness must come from here. Math.random is banned in sim code by lint.
+// All sim randomness must come from here. Lint and a test ban the browser's own random in sim code.
 
 export function createRng(seed) {
   const r = { s: [0x9e3779b9, 0x243f6a88, 0xb7e15162, (seed | 0) ^ 0x5bd1e995] };

@@ -15,7 +15,6 @@ import { createSharedFields } from '../pheromone/fields.js';
 import { addResource } from '../surface/resources.js';
 import { createSurface, setTerrain } from '../surface/surface.js';
 import { createRng, gauss, rand } from './rng.js';
-import { arriveAbstractHome } from '../ants/forager.js';
 import { defaultParams } from '../data/tunables.js';
 
 export function createArena({
@@ -55,7 +54,14 @@ export function createArena({
     tick: 0,
     rng,
     params: defaultParams(params),
-    flags: { lifecycle: false, weather: false, hazards: false, rivals: false, ecology: false },
+    flags: {
+      lifecycle: false,
+      weather: false,
+      hazards: false,
+      rivals: false,
+      ecology: false,
+      chronicle: false,
+    },
     surface,
     fields: createSharedFields(w, h),
     ants: createAntPool(Math.min(capacity, MAX_ANTS)),
@@ -71,10 +77,10 @@ export function createArena({
     nextResourceId: 1,
     cache: { resDirty: true },
     tripLog: [],
-    arriveHome: arriveAbstractHome,
   };
   const colony = createColony(world, 0, 'player', nest, { abstractNest: true, immortal: true });
   colony.species = { ...colony.species, homeRest: 2 };
+  colony.stats = {};
   world.colonies.push(colony);
   for (const f of foods) addResource(world, f.kind ?? 'seed', f.x, f.y, f.amount ?? 1000, f);
   for (let k = 0; k < antCount; k++) spawnArenaAnt(world, colony, nest);
@@ -97,6 +103,5 @@ function spawnArenaAnt(world, colony, nest) {
   A.size[i] = 1;
   A.noise[i] = Math.max(0.3, 1 + 0.4 * gauss(world.rng));
   A.loadType[i] = L_NONE;
-  // A hold-out delays the ant's entry, so that they do not all leave in one wave.
   return i;
 }

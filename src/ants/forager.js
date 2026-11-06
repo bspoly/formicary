@@ -1,20 +1,37 @@
 // Foraging: the behaviour from which trails, shortest paths and source switching all emerge.
 // No part of this code knows about paths. An ant smells, turns, walks and drops chemical.
 import {
+  BLOCK_WATER,
   L_DRY,
   L_NONE,
   L_SUBSTRATE,
   L_WET,
   LAYER_HOME,
+  S_GUARD,
   S_HOME,
+  S_RAID,
   S_RETURN,
   S_SEARCH,
+  T_FORAGE,
+  T_GUARD,
+  T_SCOUT,
 } from '../data/constants.js';
 import { deposit } from '../pheromone/field.js';
 import { rand } from '../sim/rng.js';
 import { anyNeighbour } from './spatial.js';
-import { angleDiff, lineClear, stepForward, steerByField, WALL_MEMORY } from './move.js';
+import {
+  angleDiff,
+  cosOf,
+  lineClear,
+  sinOf,
+  stepForward,
+  steerByField,
+  WALL_MEMORY,
+} from './move.js';
 import { takeFromResource } from '../surface/resources.js';
+import { enterNest } from './nestAnt.js';
+import { reconsiderTask } from './tasks.js';
+import { joinGroupCarry, tryBridge, tryStartTandem } from './surfaceAnt.js';
 
 /** Within this range an ant can see or feel the entrance and walks straight in. */
 const HOME_SIGHT = 9;
@@ -30,6 +47,7 @@ const AVOID_RADIUS = 2;
 const AVOID_TURN = 0.5;
 const AVOID_PERIOD = 3;
 const MEMORY_REACHED = 4;
+const SEARCH_LIMIT_FACTOR = 3.5;
 /** Below this concentration an ant does not consider itself to be on a trail. */
 const TRAIL_PRESENT = 0.05;
 const POLARISE = 0.05;
@@ -39,7 +57,25 @@ const POLARISE = 0.05;
  * otherwise the vector drags it back into any obstacle lying across the way home.
  */
 const TRAIL_STRONG = 1;
-const SEARCH_LIMIT_FACTOR = 3.5;
+const COLD_RETREAT = 5;
+const SCOUT_NOISE = 1.7;
+const SCOUT_RANGE = 1.4;
+const BRUSH_GAIN = 0.05;
+const BRUSH_MAX_TURN = 0.45;
+const BRUSH_SENSE_AHEAD = 4;
+const DANGER_WEIGHT = 0.6;
+const RECRUIT_MIN = 0.2;
+const TANDEM_SMALL_COLONY = 120;
+const BRIDGE_CHANCE_SMELL = 0.04;
+const BRIDGE_CHANCE_TRAIL = 0.02;
+const BRIDGE_CHANCE_LOST = 0.002;
+const SIP_BELOW = 0.6;
+const SIP_AMOUNT = 0.35;
+const TRUST_GAIN = 0.01;
+const TRUST_LOSS = 0.998;
+const TRUST_MIN = 0.25;
+/** Only part of the colony joins a raid. The rest must still feed it. */
+const RAID_SHARE = 0.4;
 
 const decayed = (world, steps) =>
   world.params.depositBase * Math.exp(-steps / world.params.depositDecay);
@@ -52,8 +88,8 @@ function avoidOncoming(world, i) {
   const A = world.ants;
   if ((i + world.tick) % AVOID_PERIOD !== 0) return;
   const hi = A.h[i];
-  const cosH = Math.cos(hi);
-  const sinH = Math.sin(hi);
+  const cosH = cosOf(hi);
+  const sinH = sinOf(hi);
   const xi = A.x[i];
   const yi = A.y[i];
   const colony = A.colony[i];
@@ -72,8 +108,8 @@ function avoidOncoming(world, i) {
 export function harvest(world, i, r) {
   const A = world.ants;
   const colony = world.colonies[A.colony[i]];
-  const speciesCapacity = colony.species.capacity * world.params.loadCapacity * A.size[i];
-  const got = takeFromResource(world, r, speciesCapacity);
+  const capacity = colony.species.capacity * world.params.loadCapacity * A.size[i];
+  const got = takeFromResource(world, r, capacity);
   if (got <= 0) return false;
   colony.ledger.foraged += got;
   colony.dayForaged += got;
@@ -84,6 +120,13 @@ export function harvest(world, i, r) {
   A.memY[i] = r.y;
   A.memQ[i] = r.quality;
   A.target[i] = r.id;
+  // Workers drink at the source. Real foragers fill a social stomach and share it at home.
+  if (!colony.abstractNest && A.crop[i] < SIP_BELOW && r.load === L_WET) {
+    const sip = takeFromResource(world, r, SIP_AMOUNT);
+    A.crop[i] += sip;
+    colony.ledger.foraged += sip;
+    colony.dayForaged += sip;
+  }
   if (r.discoveredBy === 0) {
     r.discoveredBy = colony.id + 1;
     world.chronicleEvents.push({
@@ -93,11 +136,16 @@ export function harvest(world, i, r) {
       y: r.y,
       colony: colony.id,
       id: r.id,
+      scout: A.task[i] === T_SCOUT,
       tick: world.tick,
     });
   }
-  if (world.tripLog)
+  if (world.tripLog) {
     world.tripLog.push({ tick: world.tick, kind: 'out', len: A.tripLen[i], id: r.id });
+  }
+  if (world.fields.attract.a[(A.y[i] | 0) * world.surface.w + (A.x[i] | 0)] > 0.3) {
+    colony.brushTrust = Math.min(1, (colony.brushTrust ?? 1) + TRUST_GAIN);
+  }
   A.steps[i] = 0;
   A.tripLen[i] = 0;
   A.wall[i] = 0;
@@ -122,6 +170,44 @@ function polariseOnTrail(world, i) {
   A.h[i] += angleDiff(a, A.h[i]) * POLARISE;
 }
 
+/**
+ * The player's brush and the colony's memory of death bend an ant's heading without forcing it.
+ * Painted trails carry less weight when they keep leading nowhere (see colony.brushTrust).
+ */
+function chemicalBias(world, i, colony) {
+  const A = world.ants;
+  const s = world.surface;
+  const w = s.w;
+  const h = A.h[i];
+  const ang = world.params.senseAngle;
+  const lx = (A.x[i] + cosOf(h - ang) * BRUSH_SENSE_AHEAD) | 0;
+  const ly = (A.y[i] + sinOf(h - ang) * BRUSH_SENSE_AHEAD) | 0;
+  const rx = (A.x[i] + cosOf(h + ang) * BRUSH_SENSE_AHEAD) | 0;
+  const ry = (A.y[i] + sinOf(h + ang) * BRUSH_SENSE_AHEAD) | 0;
+  if (lx < 0 || ly < 0 || rx < 0 || ry < 0 || lx >= w || rx >= w || ly >= s.h || ry >= s.h) return;
+  const li = ly * w + lx;
+  const ri = ry * w + rx;
+  const f = world.fields;
+  const trust = colony.brushTrust ?? 1;
+  const left = f.attract.a[li] * trust - f.repel.a[li] - f.danger.a[li] * DANGER_WEIGHT;
+  const right = f.attract.a[ri] * trust - f.repel.a[ri] - f.danger.a[ri] * DANGER_WEIGHT;
+  let turn = (right - left) * BRUSH_GAIN;
+  if (turn > BRUSH_MAX_TURN) turn = BRUSH_MAX_TURN;
+  else if (turn < -BRUSH_MAX_TURN) turn = -BRUSH_MAX_TURN;
+  A.h[i] = h + turn;
+}
+
+/** An ant facing water may decide to link up. It needs a reason to think it worth crossing. */
+function waterEdge(world, i, smelled, guided) {
+  const { ants: A, surface: s } = world;
+  const x = A.x[i] + cosOf(A.h[i]) * 1.2;
+  const y = A.y[i] + sinOf(A.h[i]) * 1.2;
+  if (x < 0 || y < 0 || x >= s.w || y >= s.h) return false;
+  if (!(s.block[(y | 0) * s.w + (x | 0)] & BLOCK_WATER)) return false;
+  const chance = smelled ? BRIDGE_CHANCE_SMELL : guided ? BRIDGE_CHANCE_TRAIL : BRIDGE_CHANCE_LOST;
+  return tryBridge(world, i, chance);
+}
+
 /** An unladen ant out on the surface: trail, memory or random walk. */
 export function stepSearch(world, i) {
   const { ants: A, params: p, surface: s, cache } = world;
@@ -129,7 +215,13 @@ export function stepSearch(world, i) {
   const x = A.x[i];
   const y = A.y[i];
   const cell = (y | 0) * s.w + (x | 0);
+  const scout = A.task[i] === T_SCOUT;
   A.steps[i] += 1;
+
+  if (world.flags.weather && world.weather.temp < COLD_RETREAT) {
+    A.state[i] = S_RETURN;
+    return;
+  }
 
   // Home trail, weaker the further from the nest. Laid on alternate ticks to save work.
   if ((world.tick + i) & 1) deposit(colony.fields.home, x, y, decayed(world, A.steps[i]));
@@ -137,42 +229,62 @@ export function stepSearch(world, i) {
   const at = cache.resAt[cell];
   if (at) {
     const r = world.resources[at - 1];
-    if (r.amount > 0 && colony.species.foodPref[r.kind] > 0 && harvest(world, i, r)) return;
+    if (r.amount > 0 && colony.species.foodPref[r.kind] > 0) {
+      if (r.carry === 'group' && r.amount > colony.species.capacity) joinGroupCarry(world, i, r);
+      else if (harvest(world, i, r)) return;
+      if (A.state[i] !== S_SEARCH) return;
+    }
   }
 
   const speed = p.antSpeed * colony.species.speed * s.speed[cell] * world.activity;
   const halo = cache.resHalo[cell];
   const smelled = halo ? world.resources[halo - 1] : null;
+  const canEat = smelled && smelled.amount > 0 && colony.species.foodPref[smelled.kind] > 0;
   let guided = false;
-  if (smelled && smelled.amount > 0 && colony.species.foodPref[smelled.kind] > 0) {
+  if (canEat) {
     // Close enough to smell the food itself, so no trail is needed.
     if (A.wall[i] === 0) A.h[i] = Math.atan2(smelled.y - y, smelled.x - x);
     guided = true;
+  } else if (scout) {
+    // Scouts ignore trails on purpose. They are why the colony ever finds anything new.
+    A.h[i] += (rand(world.rng) - 0.5) * p.turnNoise * SCOUT_NOISE;
   } else {
     const trail = steerByField(world, i, colony.fields.food.a, s.w, s.h);
     guided = trail >= TRAIL_PRESENT;
     if (guided && A.wall[i] === 0) polariseOnTrail(world, i);
-    if (trail < TRAIL_PRESENT && A.memQ[i] > 0 && A.wall[i] === 0) {
+    if (!guided) {
+      const rec = steerByField(world, i, colony.fields.recruit.a, s.w, s.h);
+      guided = rec >= RECRUIT_MIN;
+    }
+    if (!guided && A.memQ[i] > 0 && A.wall[i] === 0) {
       const dx = A.memX[i] - x;
       const dy = A.memY[i] - y;
       if (dx * dx + dy * dy < MEMORY_REACHED * MEMORY_REACHED) A.memQ[i] = 0;
       else A.h[i] += angleDiff(Math.atan2(dy, dx), A.h[i]) * MEMORY_PULL;
     }
+    chemicalBias(world, i, colony);
   }
   A.h[i] += (rand(world.rng) - 0.5) * p.turnNoise * A.noise[i];
   avoidOncoming(world, i);
 
+  if (
+    !colony.immortal &&
+    colony.counts.workers < TANDEM_SMALL_COLONY &&
+    A.memQ[i] > 0 &&
+    A.steps[i] < 4
+  ) {
+    if (rand(world.rng) < p.tandemRate && tryStartTandem(world, i)) return;
+  }
+
   const hx = A.homeX[i] - x;
   const hy = A.homeY[i] - y;
+  const reach = p.searchRadius * (scout ? SCOUT_RANGE : 1);
   // Only a lost ant gives up. An ant with a trail under its feet walks as far as the trail goes.
-  if (
-    !guided &&
-    (A.steps[i] > p.searchRadius * SEARCH_LIMIT_FACTOR ||
-      hx * hx + hy * hy > p.searchRadius * p.searchRadius)
-  ) {
+  if (!guided && (A.steps[i] > reach * SEARCH_LIMIT_FACTOR || hx * hx + hy * hy > reach * reach)) {
     A.state[i] = S_RETURN;
     return;
   }
+  if (waterEdge(world, i, canEat, guided)) return;
   stepForward(world, i, speed, undefined, colony.fields.food.a);
 }
 
@@ -188,7 +300,7 @@ export function stepReturn(world, i) {
 
   if (laden) {
     const q = Math.pow(A.loadQ[i], p.qualityWeight);
-    deposit(colony.fields.food, x, y, decayed(world, A.steps[i]) * q * A.memQ[i]);
+    deposit(colony.fields.food, x, y, decayed(world, A.steps[i]) * q * colony.species.deposit);
   }
 
   const hx = A.homeX[i];
@@ -197,7 +309,7 @@ export function stepReturn(world, i) {
   const dy = hy - y;
   const d2 = dx * dx + dy * dy;
   if (d2 < ARRIVE_RADIUS * ARRIVE_RADIUS) {
-    world.arriveHome(world, i);
+    arriveHome(world, i);
     return;
   }
 
@@ -219,13 +331,41 @@ export function stepReturn(world, i) {
   stepForward(world, i, speed, undefined, colony.fields.home.a);
 }
 
-/** Abstract-home arrival: used by rival colonies and the benchmark arena. */
-export function arriveAbstractHome(world, i) {
+/** Reaching the door. Rival colonies and benchmark arenas have an abstract home. */
+export function arriveHome(world, i) {
+  const A = world.ants;
+  const colony = world.colonies[A.colony[i]];
+  if (colony.brushTrust !== undefined && A.load[i] <= 0) {
+    colony.brushTrust = Math.max(TRUST_MIN, colony.brushTrust * TRUST_LOSS);
+  }
+  if (colony.abstractNest) {
+    arriveAbstractHome(world, i);
+    return;
+  }
+  enterNest(world, i, nearestEntrance(colony, A.x[i], A.y[i]));
+}
+
+function nearestEntrance(colony, x, y) {
+  let best = colony.nest.entrances[0];
+  let bestD = Infinity;
+  for (const e of colony.nest.entrances) {
+    if (!e.open) continue;
+    const d = (e.sx - x) * (e.sx - x) + (e.sy - y) * (e.sy - y);
+    if (d < bestD) {
+      bestD = d;
+      best = e;
+    }
+  }
+  return best;
+}
+
+function arriveAbstractHome(world, i) {
   const A = world.ants;
   const colony = world.colonies[A.colony[i]];
   if (A.load[i] > 0) {
-    if (world.tripLog)
+    if (world.tripLog) {
       world.tripLog.push({ tick: world.tick, kind: 'home', len: A.tripLen[i], id: A.target[i] });
+    }
     colony.stores.dry += A.load[i];
     A.load[i] = 0;
     A.loadType[i] = L_NONE;
@@ -235,16 +375,28 @@ export function arriveAbstractHome(world, i) {
   A.timer[i] = colony.species.homeRest;
 }
 
-/** Back out of an abstract home. */
+/** Back out of an abstract home, if the ant has a reason to go. */
 export function leaveAbstractHome(world, i) {
   const A = world.ants;
+  const colony = world.colonies[A.colony[i]];
+  if (!colony.immortal) reconsiderTask(world, i);
+  const task = A.task[i];
+  let next = -1;
+  if (colony.raid && rand(world.rng) < colony.species.aggression * RAID_SHARE) next = S_RAID;
+  else if (task === T_FORAGE || task === T_SCOUT) next = S_SEARCH;
+  else if (task === T_GUARD) next = S_GUARD;
+  if (next < 0) {
+    A.timer[i] = colony.species.homeRest * 2;
+    return;
+  }
   A.layer[i] = 0;
-  A.state[i] = S_SEARCH;
+  A.state[i] = next;
   A.x[i] = A.homeX[i];
   A.y[i] = A.homeY[i];
   A.steps[i] = 0;
   A.tripLen[i] = 0;
   A.wall[i] = 0;
+  A.timer[i] = 0;
   if (A.memQ[i] > 0 && lineClear(world.surface, A.x[i], A.y[i], A.memX[i], A.memY[i])) {
     A.h[i] = Math.atan2(A.memY[i] - A.y[i], A.memX[i] - A.x[i]);
   } else {

@@ -105,9 +105,9 @@ export const TUNABLES = [
   // Foraging
   {
     key: 'loadCapacity',
-    def: 1,
-    min: 0.3,
-    max: 3,
+    def: 2,
+    min: 0.5,
+    max: 5,
     group: 'foraging',
     effect: 'Food carried per trip. Direct multiplier on food income.',
   },
@@ -146,7 +146,7 @@ export const TUNABLES = [
   // Metabolism and food
   {
     key: 'metabolism',
-    def: 0.00042,
+    def: 0.00035,
     min: 0.0001,
     max: 0.002,
     group: 'metabolism',
@@ -154,7 +154,7 @@ export const TUNABLES = [
   },
   {
     key: 'starveRate',
-    def: 0.002,
+    def: 0.0005,
     min: 0.0002,
     max: 0.02,
     group: 'metabolism',
