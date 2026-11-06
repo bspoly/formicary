@@ -1,0 +1,30 @@
+{
+  "name": "formicary",
+  "version": "1.0.0",
+  "description": "An ant colony simulator and management game for the browser. The colony thinks for itself.",
+  "type": "module",
+  "private": true,
+  "main": "src/main.js",
+  "scripts": {
+    "test": "node --test --test-reporter=dot \"test/**/*.test.js\"",
+    "lint": "eslint src test tools && prettier --check \"src/**/*.js\" \"test/**/*.js\" \"tools/**/*.js\"",
+    "format": "prettier --write \"src/**/*.js\" \"test/**/*.js\" \"tools/**/*.js\"",
+    "build": "esbuild src/main.js --bundle --format=iife --target=es2020 --outfile=dist/formicary.js --log-level=warning",
+    "start": "npm run build && node tools/serve.js",
+    "trails": "node tools/trails.js",
+    "viability": "node tools/viability.js",
+    "sweep": "node tools/sweep.js",
+    "emergence": "node tools/emergence.js",
+    "chronicle": "node tools/chronicle.js",
+    "playtest": "npm run build && node tools/playtest.js",
+    "bench": "node tools/bench.js",
+    "docs:tunables": "node tools/tunables-doc.js"
+  },
+  "devDependencies": {
+    "esbuild": "^0.24.0",
+    "eslint": "^9.0.0",
+    "fast-check": "^3.20.0",
+    "playwright": "^1.48.0",
+    "prettier": "^3.3.0"
+  }
+}
