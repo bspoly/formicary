@@ -13,6 +13,7 @@ import { createScenarioWorld } from '../src/player/campaign.js';
 import { scenarioById } from '../src/data/campaign.js';
 import { hashWorld } from '../src/save/hash.js';
 import { issue } from '../src/player/commands.js';
+import { restingSpot } from '../src/ants/nestAnt.js';
 import { LAYER_NEST, QUEEN, S_REST, TICKS_PER_DAY } from '../src/data/constants.js';
 
 const DAY = TICKS_PER_DAY;
@@ -116,13 +117,14 @@ test('supercolonies: a daughter is kin, and kin do not fight', () => {
   assert.equal(daughter.entrances[0].x, 172, 'beside its parent, with the pile between them');
   assert.equal(rootOf(world, daughter), parent.id);
   assert.ok(areKin(world, parent, daughter));
-  const stranger = addRivalColony(world, 'swift', { x: 200, y: 200 }, 10, 50);
-  assert.ok(!areKin(world, parent, stranger));
   // Both feed on the same pile, between the two doors.
   runTicks(world, 8 * DAY);
   assert.ok(daughter.ledger.foraged > 0, 'the daughter fed');
   assert.equal(parent.deaths[3], 0, 'no combat deaths at home');
   assert.equal(daughter.deaths[3], 0, 'and none in the daughter colony');
+  // A stranger comes last, since it could fairly fight either of them.
+  const stranger = addRivalColony(world, 'swift', { x: 200, y: 200 }, 10, 50);
+  assert.ok(!areKin(world, parent, stranger));
 });
 
 test('a daughter keeps her altered species through a save', () => {
@@ -241,6 +243,30 @@ test('resting ants spread through a room instead of heaping at its door', () => 
   assert.ok(inRoom >= 30, `${inRoom} stayed in the room`);
   assert.ok(cells.size >= 20, `${inRoom} ants on only ${cells.size} cells`);
   checkInvariants(w, assert);
+});
+
+test('resting spots fill a room rather than tracing a curve', () => {
+  // Regression: with one number behind both angle and distance, a whole colony lay on one spiral.
+  const N = 600;
+  const spots = Array.from({ length: N }, (_, i) => restingSpot(i + 1));
+  const angles = spots.map((s) => Math.atan2(s.y, s.x));
+  const reaches = spots.map((s) => Math.hypot(s.x, s.y));
+  const mean = (a) => a.reduce((t, v) => t + v, 0) / a.length;
+  const ma = mean(angles);
+  const mr = mean(reaches);
+  let cov = 0;
+  let va = 0;
+  let vr = 0;
+  for (let k = 0; k < N; k++) {
+    cov += (angles[k] - ma) * (reaches[k] - mr);
+    va += (angles[k] - ma) ** 2;
+    vr += (reaches[k] - mr) ** 2;
+  }
+  assert.ok(Math.abs(cov / Math.sqrt(va * vr)) < 0.15, 'how far out says nothing about which way');
+  const quarters = [0, 0, 0, 0];
+  for (const s of spots) quarters[(s.x > 0 ? 1 : 0) + (s.y > 0 ? 2 : 0)]++;
+  for (const q of quarters) assert.ok(q > N * 0.2, 'every side of the room gets its share');
+  for (const r of reaches) assert.ok(r <= 1, 'inside the room');
 });
 
 test('a tended garden has sugar spills and a busy gardener', () => {

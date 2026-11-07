@@ -3454,8 +3454,8 @@
   var EAT_TO = 0.85;
   var WANDER_PERIOD = 25;
   var WANDER_STEP = 0.5;
-  var GOLDEN_ANGLE = 2.399963;
-  var GOLDEN_RATIO = 0.618034;
+  var SPREAD_STEP_A = 0.7548776662;
+  var SPREAD_STEP_B = 0.569840291;
   var SETTLE_PERIOD = 6;
   var SETTLE_STEP = 0.9;
   var SETTLE_REACH = 0.85;
@@ -3539,16 +3539,20 @@
       placeAnt(A, i, nx, ny);
     }
   }
+  function restingSpot(i) {
+    const angle = i * SPREAD_STEP_A % 1 * 2 * Math.PI;
+    const reach = Math.sqrt(i * SPREAD_STEP_B % 1) * SETTLE_REACH;
+    return { x: Math.cos(angle) * reach, y: Math.sin(angle) * reach };
+  }
   function settleIn(world, i, nest) {
     const A = world.ants;
     const id = nest.chamberId[(A.y[i] | 0) * nest.w + (A.x[i] | 0)];
     if (!id) return;
     const room = nest.chambers.find((r) => r.id === id);
     if (!room) return;
-    const angle = i * GOLDEN_ANGLE;
-    const reach = Math.sqrt(i * GOLDEN_RATIO % 1) * SETTLE_REACH;
-    const dx = room.cx + Math.cos(angle) * reach * room.rx - A.x[i];
-    const dy = room.cy + Math.sin(angle) * reach * room.ry - A.y[i];
+    const spot = restingSpot(i);
+    const dx = room.cx + spot.x * room.rx - A.x[i];
+    const dy = room.cy + spot.y * room.ry - A.y[i];
     const len = Math.sqrt(dx * dx + dy * dy);
     if (len < SETTLE_CLOSE) return;
     const step = len < SETTLE_STEP ? len : SETTLE_STEP;
@@ -10699,13 +10703,13 @@
     ],
     depositDecay: [
       [40, 1],
-      [106.4, 0.75],
+      [106.4, 1],
       [260, 1],
       [752.1, 1],
-      [2e3, 0.75]
+      [2e3, 1]
     ],
     senseK: [
-      [0.01, 1],
+      [0.01, 0.75],
       [0.04162, 1],
       [0.15, 1],
       [0.7208, 1],
@@ -10734,7 +10738,7 @@
     ],
     senseDist: [
       [1, 1],
-      [2.75, 0.75],
+      [2.75, 1],
       [5, 1],
       [6.25, 1],
       [8, 1]
@@ -10769,7 +10773,7 @@
     ],
     resourceAbundance: [
       [0.1, 1],
-      [0.2515, 1],
+      [0.2515, 0.75],
       [1, 1],
       [1.591, 1],
       [4, 1]
@@ -10783,7 +10787,7 @@
     forageNightFactor: [
       [0, 1],
       [0.25, 1],
-      [0.75, 1],
+      [0.75, 0.75],
       [1, 1]
     ],
     metabolism: [
@@ -10791,7 +10795,7 @@
       [35e-5, 1],
       [575e-6, 1],
       [1525e-6, 1],
-      [2e-3, 0.75]
+      [2e-3, 0.5]
     ],
     starveRate: [
       [2e-4, 1],
@@ -10816,24 +10820,31 @@
     ],
     eggRate: [
       [2, 1],
-      [4.681, 0.75],
+      [4.681, 1],
       [7, 1],
       [25.64, 1],
       [60, 1]
     ],
+    plentyLaying: [
+      [0, 1],
+      [1, 1],
+      [1.5, 1],
+      [3, 1],
+      [4, 1]
+    ],
     broodSpeed: [
-      [0.25, 1],
+      [0.25, 0.75],
       [0.9375, 1],
       [1, 1],
       [2.313, 1],
-      [3, 0.75]
+      [3, 1]
     ],
     larvaFood: [
       [0.3, 1],
       [0.975, 1],
       [1.3, 1],
       [2.325, 1],
-      [3, 1]
+      [3, 0.75]
     ],
     workerLifespan: [
       [15, 1],
@@ -10858,7 +10869,7 @@
     ],
     thresholdNoise: [
       [0, 1],
-      [0.25, 0.75],
+      [0.25, 1],
       [0.28, 1],
       [0.75, 1],
       [1, 1]
@@ -10878,7 +10889,7 @@
       [600, 1]
     ],
     forageDrive: [
-      [0.2, 0.75],
+      [0.2, 1],
       [1, 1],
       [1.15, 1],
       [3.05, 1],
@@ -10889,7 +10900,7 @@
       [1, 1],
       [1.15, 1],
       [3.05, 1],
-      [4, 0.75]
+      [4, 1]
     ],
     digDrive: [
       [0.1, 1],
@@ -10951,7 +10962,7 @@
       [1, 1],
       [1.25, 1],
       [3.75, 1],
-      [5, 1]
+      [5, 0.75]
     ],
     predatorStrength: [
       [0.2, 1],
@@ -10962,7 +10973,7 @@
     ],
     antAttack: [
       [5e-3, 1],
-      [0.01257, 0.75],
+      [0.01257, 1],
       [0.02, 1],
       [0.07953, 1],
       [0.2, 1]
@@ -10982,14 +10993,14 @@
     rainFrequency: [
       [0, 1],
       [1, 1],
-      [3, 0.25],
-      [4, 0]
+      [3, 0.75],
+      [4, 0.25]
     ],
     winterSeverity: [
       [0, 1],
-      [0.625, 0.75],
+      [0.625, 1],
       [1, 1],
-      [1.875, 0.75],
+      [1.875, 1],
       [2.5, 1]
     ]
   };
