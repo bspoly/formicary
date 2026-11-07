@@ -4,6 +4,7 @@
 import { writeFileSync } from 'node:fs';
 import { runParallel } from './lib/parallel.js';
 import { DESIGN_TRAITS } from '../src/data/species.js';
+import { choiceFromPreset, worldOptionsFrom } from '../src/data/worldOptions.js';
 
 const seeds = Number(process.argv[2] ?? 12);
 const years = Number(process.argv[3] ?? 2.5);
@@ -37,6 +38,12 @@ const CASES = [
     text: 'Designed: everything at maximum',
     opts: { species: everything },
   },
+  {
+    id: 'gentle',
+    text: 'World preset: Gentle',
+    opts: worldOptionsFrom(choiceFromPreset('gentle')),
+  },
+  { id: 'harsh', text: 'World preset: Harsh', opts: worldOptionsFrom(choiceFromPreset('harsh')) },
   { id: 'swarm', text: 'Scenario: the swarm (army ants)', scenario: 'swarm' },
   { id: 'humans', text: 'Scenario: living beside humans', scenario: 'humans' },
   { id: 'raid', text: 'Scenario: the slave-makers', scenario: 'raid' },

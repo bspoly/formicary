@@ -403,6 +403,9 @@ export const TUNABLES = [
 ];
 
 /** A fresh params object, optionally with overrides, clamped to the table's ranges. */
+/** The order a person would want to read the groups in, taken from the table itself. */
+export const GROUP_ORDER = [...new Set(TUNABLES.map((t) => t.group))];
+
 export function defaultParams(overrides = {}) {
   const p = {};
   for (const t of TUNABLES) {

@@ -1,4 +1,4 @@
-/* global window, document, Event */
+/* global window, document, Event, requestAnimationFrame, localStorage */
 // npm run playtest: drives the real game in Chromium and photographs every major screen.
 // It fails if the browser console reports any error at all. Browsers live in node_modules.
 process.env.PLAYWRIGHT_BROWSERS_PATH = '0';
@@ -12,6 +12,7 @@ const OUT = fileURLToPath(new URL('../playtest-out/', import.meta.url));
 rmSync(OUT, { recursive: true, force: true });
 mkdirSync(OUT, { recursive: true });
 
+const FLICKER_CUT = 3;
 const ANT_WAIT_TRIES = 40;
 const ANT_WAIT_TICKS = 150;
 const errors = [];
@@ -436,9 +437,100 @@ try {
   await page.click('button:has-text("Stop the parallel colony")');
   await wait(page, 300);
 
+  // Settings: the screen, and whether the day and night setting really stops the picture pulsing.
+  await page.click('[data-open-settings="hud"]');
+  await wait(page, 300);
+  await shot(page, '30-settings');
+  await page.click('[data-settings-done]');
+  const pulse = async (mode) => {
+    await page.evaluate((m) => window.__formicary.setPref('lighting', m), mode);
+    return page.evaluate(
+      () =>
+        new Promise((resolve) => {
+          const app = window.__formicary;
+          app.paused = false;
+          app.speed = 64;
+          const small = document.createElement('canvas');
+          small.width = 8;
+          small.height = 8;
+          const ctx = small.getContext('2d', { willReadFrequently: true });
+          const levels = [];
+          const started = performance.now();
+          const SETTLE_MS = 2000;
+          const SAMPLE_MS = 5000;
+          const sample = () => {
+            const t = performance.now() - started;
+            if (t > SETTLE_MS) {
+              ctx.drawImage(app.renderer.canvas, 0, 0, 8, 8);
+              const d = ctx.getImageData(0, 0, 8, 8).data;
+              let sum = 0;
+              for (let k = 0; k < d.length; k += 4) sum += d[k] + d[k + 1] + d[k + 2];
+              levels.push(sum / (3 * 64));
+            }
+            if (t < SETTLE_MS + SAMPLE_MS) requestAnimationFrame(sample);
+            else {
+              app.paused = true;
+              app.speed = 1;
+              // Slow change across seasons is fine. Flicker is how far brightness travels per
+              // second, up and down, so a steady drift scores low and a pulse scores high.
+              let travelled = 0;
+              for (let k = 1; k < levels.length; k++)
+                travelled += Math.abs(levels[k] - levels[k - 1]);
+              resolve((travelled / SAMPLE_MS) * 1000);
+            }
+          };
+          requestAnimationFrame(sample);
+        }),
+    );
+  };
+  await page.click('[data-tab="colony"]');
+  const pulses = {};
+  for (const mode of ['full', 'steady', 'off']) pulses[mode] = await pulse(mode);
+  console.log(
+    `Flicker at 64x, brightness levels travelled per second: always on ${pulses.full.toFixed(1)}, steady ${pulses.steady.toFixed(1)}, off ${pulses.off.toFixed(1)}`,
+  );
+  if (pulses.steady > pulses.full / FLICKER_CUT)
+    errors.push('steady lighting still flickers at 64x');
+  if (pulses.off > pulses.full / FLICKER_CUT)
+    errors.push('lighting set to off still flickers at 64x');
+  await page.evaluate(() => window.__formicary.setPref('lighting', 'steady'));
+
+  // Preferences survive a reload, and a corrupt store cannot stop the game from starting.
+  await page.evaluate(() => {
+    window.__formicary.setPref('lighting', 'off');
+    window.__formicary.setPref('volume', 0.4);
+  });
+  await page.reload();
+  await wait(page, 500);
+  const kept = await page.evaluate(() => ({ ...window.__formicary.prefs }));
+  if (kept.lighting !== 'off' || kept.volume !== 0.4)
+    errors.push(`preferences were not kept: ${JSON.stringify(kept)}`);
+  await page.evaluate(() => localStorage.setItem('formicary.prefs', '{not json'));
+  await page.reload();
+  await wait(page, 500);
+  const reset = await page.evaluate(() => window.__formicary.prefs.lighting);
+  if (reset !== 'steady') errors.push('a corrupt preference store was not ignored');
+
+  // World options: a preset and an advanced value reach the new colony.
+  await page.selectOption('[data-world="preset"]', 'harsh');
+  await shot(page, '31-world-options');
+  await page.click('summary:has-text("Advanced")');
+  await page.locator('[data-tunable="rainFrequency"]').fill('1000');
+  await wait(page, 200);
+  await shot(page, '32-world-advanced');
+  const warned = await page.locator('#menu .warn').allTextContents();
+  if (!warned.some((t) => t.trim())) errors.push('an extreme value earned no warning');
+  await page.selectOption('[data-world="preset"]', 'harsh');
+  await page.click('[data-start="established"]');
+  await page.waitForFunction(() => !!window.__formicary.world, null, { timeout: 60000 });
+  const params = await page.evaluate(() => window.__formicary.world.params);
+  if (params.winterSeverity !== 1.3) errors.push('the world preset did not reach the new colony');
+  await page.evaluate(() => window.__formicary.setPref('world', { preset: 'standard', rivals: 2 }));
+
   // The swarm, up close and running.
   await page.click('button:has-text("Menu")');
   await wait(page);
+  await page.selectOption('[data-world="preset"]', 'standard');
   await page.click('[data-start="swarm"]');
   await page.waitForFunction(() => window.__formicary.world?.scenario?.id === 'swarm', null, {
     timeout: 60000,

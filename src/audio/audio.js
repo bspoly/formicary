@@ -28,6 +28,7 @@ export function createAudio() {
   return {
     ctx: null,
     muted: false,
+    volume: 1,
     started: false,
     nextChirp: 0,
     lastEvent: 0,
@@ -62,7 +63,7 @@ export function resumeAudio(a) {
   if (!Ctor) return;
   a.ctx = new Ctor();
   a.master = a.ctx.createGain();
-  a.master.gain.value = a.muted ? 0 : MASTER_GAIN;
+  a.master.gain.value = soundLevel(a);
   a.master.connect(a.ctx.destination);
   const white = noiseBuffer(a.ctx, 2.5, false);
   const brown = noiseBuffer(a.ctx, 4, true);
@@ -72,10 +73,12 @@ export function resumeAudio(a) {
   a.started = true;
 }
 
-export function toggleMute(a) {
-  a.muted = !a.muted;
-  if (a.master) a.master.gain.setTargetAtTime(a.muted ? 0 : MASTER_GAIN, a.ctx.currentTime, 0.1);
-  return a.muted;
+const soundLevel = (a) => (a.muted ? 0 : MASTER_GAIN * a.volume);
+
+export function setSound(a, volume, muted) {
+  a.volume = volume;
+  a.muted = muted;
+  if (a.master) a.master.gain.setTargetAtTime(soundLevel(a), a.ctx.currentTime, 0.1);
 }
 
 function blip(a, freq, duration, volume, type = 'sine', slide = 0.6) {

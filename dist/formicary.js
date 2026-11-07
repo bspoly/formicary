@@ -245,6 +245,7 @@
     return {
       ctx: null,
       muted: false,
+      volume: 1,
       started: false,
       nextChirp: 0,
       lastEvent: 0,
@@ -276,7 +277,7 @@
     if (!Ctor) return;
     a.ctx = new Ctor();
     a.master = a.ctx.createGain();
-    a.master.gain.value = a.muted ? 0 : MASTER_GAIN;
+    a.master.gain.value = soundLevel(a);
     a.master.connect(a.ctx.destination);
     const white = noiseBuffer(a.ctx, 2.5, false);
     const brown = noiseBuffer(a.ctx, 4, true);
@@ -285,10 +286,11 @@
     a.soil = loop(a, brown, "lowpass", 180, 0.8);
     a.started = true;
   }
-  function toggleMute(a) {
-    a.muted = !a.muted;
-    if (a.master) a.master.gain.setTargetAtTime(a.muted ? 0 : MASTER_GAIN, a.ctx.currentTime, 0.1);
-    return a.muted;
+  var soundLevel = (a) => a.muted ? 0 : MASTER_GAIN * a.volume;
+  function setSound(a, volume, muted) {
+    a.volume = volume;
+    a.muted = muted;
+    if (a.master) a.master.gain.setTargetAtTime(soundLevel(a), a.ctx.currentTime, 0.1);
   }
   function blip(a, freq, duration, volume, type = "sine", slide = 0.6) {
     const t = a.ctx.currentTime;
@@ -5261,6 +5263,7 @@
       effect: "Depth of the winter temperature drop."
     }
   ];
+  var GROUP_ORDER = [...new Set(TUNABLES.map((t) => t.group))];
   function defaultParams(overrides = {}) {
     const p = {};
     for (const t of TUNABLES) {
@@ -8903,6 +8906,31 @@
     overlay.ctx.putImageData(overlay.img, 0, 0);
   }
 
+  // src/render/lighting.js
+  var STEADY_FROM_DAYS_PER_S = 0.15;
+  var STEADY_FULL_DAYS_PER_S = 0.5;
+  var STEADY_LIGHT = 1;
+  var BLEND_EASE = 0.06;
+  var BLEND_SNAP = 1e-3;
+  var WEATHER_FOLLOW_HIDDEN = 0.01;
+  function targetBlend(mode, daysPerSecond) {
+    if (mode === "off") return 1;
+    if (mode === "full") return 0;
+    const f = (daysPerSecond - STEADY_FROM_DAYS_PER_S) / (STEADY_FULL_DAYS_PER_S - STEADY_FROM_DAYS_PER_S);
+    return Math.min(1, Math.max(0, f));
+  }
+  function lightAt(tick, blend) {
+    const actual = daylight(tick);
+    return actual + (STEADY_LIGHT - actual) * blend;
+  }
+  function shownWeather(shown, actual, blend) {
+    const follow = 1 + (WEATHER_FOLLOW_HIDDEN - 1) * blend;
+    return shown + (actual - shown) * follow;
+  }
+  function easeBlend(blend, target) {
+    return Math.abs(target - blend) < BLEND_SNAP ? target : blend + (target - blend) * BLEND_EASE;
+  }
+
   // src/render/sprites.js
   function legs(ctx, count, len, thickness, phase, colour) {
     ctx.strokeStyle = colour;
@@ -9571,6 +9599,12 @@
       terrarium: false,
       plain: false,
       slowFrames: 0,
+      qualityMode: "auto",
+      lightingMode: "steady",
+      lightBlend: 0,
+      shownRain: null,
+      shownTemp: null,
+      simDaysPerSecond: 0,
       width: canvas.width,
       height: canvas.height,
       dpr: 1,
@@ -9632,6 +9666,10 @@
     }
   }
   function adaptQuality(r, fps) {
+    if (r.qualityMode !== "auto") {
+      r.plain = r.qualityMode === "low";
+      return;
+    }
     if (fps < PLAIN_BELOW_FPS) r.slowFrames++;
     else if (fps > FANCY_ABOVE_FPS) r.slowFrames = Math.max(-FANCY_AFTER_FRAMES, r.slowFrames - 1);
     if (r.slowFrames > PLAIN_AFTER_FRAMES) {
@@ -9821,22 +9859,23 @@
   function atmosphere(r, world) {
     const ctx = r.ctx;
     if (!r.plain) softFocus(r);
-    const light = daylight(world.tick);
+    const light = lightAt(world.tick, r.lightBlend);
     const w = world.weather;
-    const dark = (1 - light) * 0.5 + w.rain * 0.14;
+    const dark = (1 - light) * 0.5 + r.shownRain * 0.14;
     if (dark > 0.01) {
       ctx.fillStyle = `rgba(18,24,56,${dark})`;
       ctx.fillRect(0, 0, r.width, r.height);
     }
-    if (!r.plain && light > 0.1 && w.rain < 0.3 && dark < 0.2) {
+    if (!r.plain && light > 0.1 && r.shownRain < 0.3 && dark < 0.2) {
       ctx.save();
       ctx.globalCompositeOperation = "soft-light";
       ctx.fillStyle = `rgba(255,226,170,${0.26 * light})`;
       ctx.fillRect(0, 0, r.width, r.height);
       ctx.restore();
     }
-    if (w.temp < 2) {
-      ctx.fillStyle = `rgba(210,225,240,${Math.min(0.28, (2 - w.temp) * 0.03)})`;
+    const temp = r.shownTemp;
+    if (temp < 2) {
+      ctx.fillStyle = `rgba(210,225,240,${Math.min(0.28, (2 - temp) * 0.03)})`;
       ctx.fillRect(0, 0, r.width, r.height);
     }
     if (w.rain > 0.05) drawRain(r, w);
@@ -9991,10 +10030,10 @@
       h: r.height,
       antScale: NEST_ANT_SCALE
     };
-    const light = daylight(world.tick);
+    const light = lightAt(world.tick, r.lightBlend);
     const skyTop = view.oy - SKY_HEIGHT_CELLS * view.z;
     const g = ctx.createLinearGradient(0, skyTop, 0, view.oy);
-    const sky = world.weather.rain > 0.3 ? [110, 120, 130] : [132, 176, 214];
+    const sky = r.shownRain > 0.3 ? [110, 120, 130] : [132, 176, 214];
     const shadeSky = (k) => `rgb(${sky[0] * k + 16 | 0},${sky[1] * k + 20 | 0},${sky[2] * k + 42 | 0})`;
     g.addColorStop(0, shadeSky(0.25 + 0.7 * light));
     g.addColorStop(1, shadeSky(0.45 + 0.75 * light));
@@ -10165,6 +10204,9 @@
   }
   function renderFrame(r, world) {
     r.frame++;
+    r.lightBlend = easeBlend(r.lightBlend, targetBlend(r.lightingMode, r.simDaysPerSecond));
+    r.shownRain = shownWeather(r.shownRain ?? world.weather.rain, world.weather.rain, r.lightBlend);
+    r.shownTemp = shownWeather(r.shownTemp ?? world.weather.temp, world.weather.temp, r.lightBlend);
     clampCamera(r, world);
     const A = world.ants;
     if (r.follow >= 0) {
@@ -10520,9 +10562,788 @@
     return String(Math.round(v));
   }
 
+  // src/data/sweepResults.js
+  var SWEEP_SEEDS = 4;
+  var SWEEP_YEARS = 2.25;
+  var SWEEP_RESULTS = {
+    foodEvap: [
+      [2e-4, 1],
+      [6325e-7, 1],
+      [16e-4, 1],
+      [6325e-6, 1],
+      [0.02, 1]
+    ],
+    homeEvap: [
+      [1e-4, 1],
+      [3162e-7, 1],
+      [8e-4, 1],
+      [3162e-6, 1],
+      [0.01, 1]
+    ],
+    trailDiffusion: [
+      [0, 1],
+      [0.03, 1],
+      [0.05, 1],
+      [0.15, 1],
+      [0.2, 1]
+    ],
+    depositBase: [
+      [0.1, 1],
+      [0.2991, 1],
+      [1.5, 1],
+      [2.675, 1],
+      [8, 1]
+    ],
+    depositDecay: [
+      [40, 1],
+      [106.4, 0.75],
+      [260, 1],
+      [752.1, 1],
+      [2e3, 0.75]
+    ],
+    senseK: [
+      [0.01, 1],
+      [0.04162, 1],
+      [0.15, 1],
+      [0.7208, 1],
+      [3, 1]
+    ],
+    antSpeed: [
+      [0.2, 1],
+      [0.5, 1],
+      [0.7, 1],
+      [1.1, 1],
+      [1.4, 1]
+    ],
+    turnNoise: [
+      [0.02, 1],
+      [0.05886, 1],
+      [0.24, 1],
+      [0.5097, 1],
+      [1.5, 1]
+    ],
+    senseAngle: [
+      [0.2, 1],
+      [0.475, 1],
+      [0.62, 1],
+      [1.025, 1],
+      [1.3, 1]
+    ],
+    senseDist: [
+      [1, 1],
+      [2.75, 0.75],
+      [5, 1],
+      [6.25, 1],
+      [8, 1]
+    ],
+    vectorWeight: [
+      [0, 1],
+      [0.25, 1],
+      [0.35, 1],
+      [0.75, 1],
+      [1, 1]
+    ],
+    searchRadius: [
+      [20, 1],
+      [70, 1],
+      [130, 1],
+      [170, 1],
+      [220, 1]
+    ],
+    loadCapacity: [
+      [0.5, 0.75],
+      [1.625, 1],
+      [2, 1],
+      [3.875, 1],
+      [5, 1]
+    ],
+    qualityWeight: [
+      [0, 1],
+      [0.75, 1],
+      [1.2, 1],
+      [2.25, 1],
+      [3, 1]
+    ],
+    resourceAbundance: [
+      [0.1, 1],
+      [0.2515, 1],
+      [1, 1],
+      [1.591, 1],
+      [4, 1]
+    ],
+    tandemRate: [
+      [0, 1],
+      [0.25, 1],
+      [0.75, 1],
+      [1, 1]
+    ],
+    forageNightFactor: [
+      [0, 1],
+      [0.25, 1],
+      [0.75, 1],
+      [1, 1]
+    ],
+    metabolism: [
+      [1e-4, 1],
+      [35e-5, 1],
+      [575e-6, 1],
+      [1525e-6, 1],
+      [2e-3, 0.75]
+    ],
+    starveRate: [
+      [2e-4, 1],
+      [5e-4, 1],
+      [6325e-7, 1],
+      [6325e-6, 1],
+      [0.02, 1]
+    ],
+    spoilRate: [
+      [0, 1],
+      [3e-5, 1],
+      [125e-6, 1],
+      [375e-6, 1],
+      [5e-4, 1]
+    ],
+    dormancyMetabolism: [
+      [0.02, 1],
+      [0.04865, 1],
+      [0.14, 1],
+      [0.2878, 1],
+      [0.7, 1]
+    ],
+    eggRate: [
+      [2, 1],
+      [4.681, 0.75],
+      [7, 1],
+      [25.64, 1],
+      [60, 1]
+    ],
+    broodSpeed: [
+      [0.25, 1],
+      [0.9375, 1],
+      [1, 1],
+      [2.313, 1],
+      [3, 0.75]
+    ],
+    larvaFood: [
+      [0.3, 1],
+      [0.975, 1],
+      [1.3, 1],
+      [2.325, 1],
+      [3, 1]
+    ],
+    workerLifespan: [
+      [15, 1],
+      [65, 1],
+      [86.25, 1],
+      [228.8, 1],
+      [300, 1]
+    ],
+    queenLifespan: [
+      [2, 1],
+      [11.5, 1],
+      [15, 1],
+      [30.5, 1],
+      [40, 1]
+    ],
+    soldierFraction: [
+      [0, 1],
+      [0.06, 1],
+      [0.125, 1],
+      [0.375, 1],
+      [0.5, 0.5]
+    ],
+    thresholdNoise: [
+      [0, 1],
+      [0.25, 0.75],
+      [0.28, 1],
+      [0.75, 1],
+      [1, 1]
+    ],
+    taskReinforce: [
+      [0, 1],
+      [35e-4, 1],
+      [75e-4, 1],
+      [0.0225, 1],
+      [0.03, 1]
+    ],
+    taskPeriod: [
+      [10, 1],
+      [27.83, 1],
+      [70, 1],
+      [215.6, 1],
+      [600, 1]
+    ],
+    forageDrive: [
+      [0.2, 0.75],
+      [1, 1],
+      [1.15, 1],
+      [3.05, 1],
+      [4, 1]
+    ],
+    nurseDrive: [
+      [0.2, 1],
+      [1, 1],
+      [1.15, 1],
+      [3.05, 1],
+      [4, 0.75]
+    ],
+    digDrive: [
+      [0.1, 1],
+      [0.2515, 1],
+      [1, 1],
+      [1.591, 1],
+      [4, 1]
+    ],
+    guardDrive: [
+      [0.1, 1],
+      [0.2515, 1],
+      [1, 1],
+      [1.591, 1],
+      [4, 1]
+    ],
+    diseaseTransmission: [
+      [0, 1],
+      [0.012, 1],
+      [0.05, 1],
+      [0.15, 1],
+      [0.2, 1]
+    ],
+    diseaseProgress: [
+      [1e-5, 1],
+      [3761e-8, 1],
+      [12e-5, 1],
+      [5318e-7, 1],
+      [2e-3, 1]
+    ],
+    groomEffect: [
+      [0, 1],
+      [0.05, 1],
+      [0.075, 1],
+      [0.225, 1],
+      [0.3, 1]
+    ],
+    digRate: [
+      [0.01, 1],
+      [0.02783, 1],
+      [0.09, 1],
+      [0.2156, 1],
+      [0.6, 1]
+    ],
+    caveInRisk: [
+      [0, 1],
+      [8e-3, 1],
+      [0.05, 1],
+      [0.15, 1],
+      [0.2, 1]
+    ],
+    moistureGain: [
+      [0, 1],
+      [0.5, 1],
+      [1.5, 1],
+      [2, 1]
+    ],
+    hazardRate: [
+      [0, 1],
+      [1, 1],
+      [1.25, 1],
+      [3.75, 1],
+      [5, 1]
+    ],
+    predatorStrength: [
+      [0.2, 1],
+      [1, 1],
+      [1.15, 1],
+      [3.05, 1],
+      [4, 1]
+    ],
+    antAttack: [
+      [5e-3, 1],
+      [0.01257, 0.75],
+      [0.02, 1],
+      [0.07953, 1],
+      [0.2, 1]
+    ],
+    rivalGrowth: [
+      [0, 1],
+      [1, 1],
+      [3, 1],
+      [4, 1]
+    ],
+    rivalAggression: [
+      [0, 1],
+      [1, 1],
+      [3, 1],
+      [4, 1]
+    ],
+    rainFrequency: [
+      [0, 1],
+      [1, 1],
+      [3, 0.25],
+      [4, 0]
+    ],
+    winterSeverity: [
+      [0, 1],
+      [0.625, 0.75],
+      [1, 1],
+      [1.875, 0.75],
+      [2.5, 1]
+    ]
+  };
+
+  // src/data/worldOptions.js
+  var WORLD_PRESETS = [
+    {
+      id: "gentle",
+      label: "Gentle",
+      text: "More food, milder winters, fewer predators, and one quiet neighbour.",
+      rivals: 1,
+      params: {
+        resourceAbundance: 1.4,
+        hazardRate: 0.5,
+        predatorStrength: 0.7,
+        rivalAggression: 0.5,
+        rivalGrowth: 0.7,
+        winterSeverity: 0.7,
+        rainFrequency: 0.8
+      }
+    },
+    {
+      id: "standard",
+      label: "Standard",
+      text: "The world the game was tuned for, with two neighbours.",
+      rivals: 2,
+      params: {}
+    },
+    {
+      id: "harsh",
+      label: "Harsh",
+      text: "Less food, hard winters, more storms and predators, and three hostile neighbours.",
+      rivals: 3,
+      params: {
+        resourceAbundance: 0.75,
+        hazardRate: 1.6,
+        predatorStrength: 1.3,
+        rivalAggression: 1.6,
+        rivalGrowth: 1.3,
+        winterSeverity: 1.3,
+        rainFrequency: 1.3
+      }
+    }
+  ];
+  var CUSTOM_PRESET = "custom";
+  var DEFAULT_WORLD_CHOICE = { preset: "standard", rivals: 2, params: {} };
+  var WARN_BELOW_SURVIVAL = 0.75;
+  var LOG_RANGE_RATIO = 20;
+  var SLIDER_STEPS = 1e3;
+  var presetById = (id) => WORLD_PRESETS.find((p) => p.id === id);
+  function choiceFromPreset(id) {
+    const p = presetById(id) ?? presetById(DEFAULT_WORLD_CHOICE.preset);
+    return { preset: p.id, rivals: p.rivals, params: { ...p.params } };
+  }
+  function cleanWorldChoice(raw) {
+    const c = raw && typeof raw === "object" ? raw : {};
+    const custom = c.preset === CUSTOM_PRESET;
+    if (!custom && !presetById(c.preset)) return choiceFromPreset(DEFAULT_WORLD_CHOICE.preset);
+    const fallback = choiceFromPreset(custom ? DEFAULT_WORLD_CHOICE.preset : c.preset);
+    const rivals = Number.isInteger(c.rivals) ? c.rivals : fallback.rivals;
+    const params = {};
+    if (custom && c.params && typeof c.params === "object") {
+      const clean = defaultParams(c.params);
+      for (const t of TUNABLES) if (clean[t.key] !== t.def) params[t.key] = clean[t.key];
+    }
+    return {
+      preset: custom ? CUSTOM_PRESET : c.preset,
+      rivals: Math.min(MAX_RIVALS, Math.max(0, rivals)),
+      params: custom ? params : fallback.params
+    };
+  }
+  function worldOptionsFrom(choice) {
+    const c = cleanWorldChoice(choice);
+    return { rivals: c.rivals, params: { ...c.params } };
+  }
+  var isLogScale = (t) => t.min > 0 && t.max / t.min > LOG_RANGE_RATIO;
+  function sliderToValue(t, position) {
+    const f = Math.min(1, Math.max(0, position / SLIDER_STEPS));
+    return isLogScale(t) ? t.min * Math.pow(t.max / t.min, f) : t.min + (t.max - t.min) * f;
+  }
+  function valueToSlider(t, value) {
+    const v = Math.min(t.max, Math.max(t.min, value));
+    const f = isLogScale(t) ? Math.log(v / t.min) / Math.log(t.max / t.min) : (v - t.min) / (t.max - t.min);
+    return Math.round(f * SLIDER_STEPS);
+  }
+  function tunableLabel(key) {
+    const words = key.replace(/([A-Z])/g, " $1").toLowerCase();
+    return words[0].toUpperCase() + words.slice(1);
+  }
+  function sweepWarning(key, value) {
+    const points = SWEEP_RESULTS[key];
+    if (!points?.length) return null;
+    let nearest = points[0];
+    for (const p of points) {
+      if (Math.abs(p[0] - value) < Math.abs(nearest[0] - value)) nearest = p;
+    }
+    if (nearest[1] >= WARN_BELOW_SURVIVAL) return null;
+    const alive2 = Math.round(nearest[1] * SWEEP_SEEDS);
+    return `In testing near this value, ${alive2} of ${SWEEP_SEEDS} colonies were alive after ${SWEEP_YEARS} years.`;
+  }
+
+  // src/data/prefs.js
+  var LIGHTING_MODES = [
+    {
+      id: "steady",
+      label: "Steady at high speed",
+      text: "Day and night show at normal speeds, and fade to steady daylight from about 8x, so that fast play does not flicker."
+    },
+    {
+      id: "full",
+      label: "Always on",
+      text: "Day and night show at every speed. At the highest speeds the whole screen pulses about twice a second."
+    },
+    {
+      id: "off",
+      label: "Off, always daylight",
+      text: "The picture stays in daylight. Ants still keep their own hours, because this only changes what you see."
+    }
+  ];
+  var QUALITY_MODES = [
+    {
+      id: "auto",
+      label: "Automatic",
+      text: "Drops the decorative effects if the frame rate falls, and brings them back when it can."
+    },
+    { id: "high", label: "High", text: "Keeps every effect, even if the frame rate suffers." },
+    { id: "low", label: "Low", text: "Leaves out the decorative effects. Nothing you need is lost." }
+  ];
+  var DEFAULT_PREFS = {
+    volume: 1,
+    muted: false,
+    lighting: "steady",
+    quality: "auto",
+    hints: true,
+    world: DEFAULT_WORLD_CHOICE
+  };
+  var oneOf = (list, v, fallback) => list.some((m) => m.id === v) ? v : fallback;
+  function cleanPrefs(raw) {
+    const p = raw && typeof raw === "object" ? raw : {};
+    const volume = typeof p.volume === "number" && Number.isFinite(p.volume) ? p.volume : 1;
+    return {
+      volume: Math.min(1, Math.max(0, volume)),
+      muted: p.muted === true,
+      lighting: oneOf(LIGHTING_MODES, p.lighting, DEFAULT_PREFS.lighting),
+      quality: oneOf(QUALITY_MODES, p.quality, DEFAULT_PREFS.quality),
+      hints: p.hints !== false,
+      world: cleanWorldChoice(p.world)
+    };
+  }
+
+  // src/ui/settings.js
+  var STORAGE_KEY = "formicary.prefs";
+  function loadPrefs() {
+    try {
+      return cleanPrefs(JSON.parse(localStorage.getItem(STORAGE_KEY)));
+    } catch {
+      return cleanPrefs(null);
+    }
+  }
+  function savePrefs(prefs) {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(prefs));
+    } catch {
+    }
+  }
+  function applyPrefs(app) {
+    const p = app.prefs;
+    app.renderer.lightingMode = p.lighting;
+    app.renderer.qualityMode = p.quality;
+    setSound(app.audio, p.volume, p.muted);
+    if (app.ui?.mute) app.ui.mute.textContent = p.muted ? "Sound off" : "Sound on";
+    if (!p.hints) app.onboarding.done = true;
+  }
+  function setPref(app, key, value) {
+    app.prefs = cleanPrefs({ ...app.prefs, [key]: value });
+    savePrefs(app.prefs);
+    applyPrefs(app);
+  }
+  function choiceRow(app, key, label, modes) {
+    const note = el("div", { class: "note" });
+    const show = () => {
+      note.textContent = modes.find((m) => m.id === app.prefs[key]).text;
+    };
+    const select = el(
+      "select",
+      {
+        "aria-label": label,
+        "data-pref": key,
+        on: {
+          change: (e) => {
+            setPref(app, key, e.target.value);
+            show();
+          }
+        }
+      },
+      modes.map((m) => el("option", { value: m.id }, m.label))
+    );
+    select.value = app.prefs[key];
+    show();
+    return el(
+      "div",
+      { class: "setting" },
+      el("div", { class: "row" }, el("b", {}, label), select),
+      note
+    );
+  }
+  function checkRow(app, key, label, text) {
+    const box = el("input", {
+      type: "checkbox",
+      checked: app.prefs[key],
+      "data-pref": key,
+      on: {
+        change: (e) => {
+          app.resumeAudio();
+          setPref(app, key, e.target.checked);
+        }
+      }
+    });
+    return el(
+      "div",
+      { class: "setting" },
+      el("label", { class: "row" }, el("b", {}, label), box),
+      el("div", { class: "note" }, text)
+    );
+  }
+  function volumeRow(app) {
+    const out = el("span", {}, `${Math.round(app.prefs.volume * 100)}%`);
+    const input = el("input", {
+      type: "range",
+      min: "0",
+      max: "100",
+      step: "1",
+      value: String(Math.round(app.prefs.volume * 100)),
+      "aria-label": "Volume",
+      "data-pref": "volume",
+      on: {
+        input: (e) => {
+          app.resumeAudio();
+          setPref(app, "volume", Number(e.target.value) / 100);
+          out.textContent = `${e.target.value}%`;
+        }
+      }
+    });
+    return el(
+      "div",
+      { class: "setting slider" },
+      el("label", {}, el("span", {}, "Volume"), out),
+      input
+    );
+  }
+  function fill2(app) {
+    const box = byId("settings");
+    clear(box);
+    box.append(
+      el(
+        "div",
+        { class: "card" },
+        el("h1", {}, "Settings"),
+        el(
+          "p",
+          { class: "tag" },
+          "These change how the game looks and sounds here, never the colony."
+        ),
+        el("h2", {}, "Picture"),
+        choiceRow(app, "lighting", "Day and night lighting", LIGHTING_MODES),
+        choiceRow(app, "quality", "Graphics quality", QUALITY_MODES),
+        el(
+          "div",
+          { class: "setting" },
+          el(
+            "div",
+            { class: "row" },
+            el("b", {}, "Hide the interface"),
+            el(
+              "button",
+              {
+                disabled: !app.world,
+                on: {
+                  click: () => {
+                    showSettings(app, false);
+                    app.setTerrarium(true);
+                  }
+                }
+              },
+              "Hide now"
+            )
+          ),
+          el("div", { class: "note" }, "Press U at any time to hide it or bring it back.")
+        ),
+        el("h2", {}, "Sound"),
+        volumeRow(app),
+        checkRow(app, "muted", "Mute", "The same as the sound button in the top bar."),
+        el("h2", {}, "Help"),
+        checkRow(
+          app,
+          "hints",
+          "Suggested experiments",
+          "The short hints shown at the start of a new colony."
+        ),
+        el(
+          "div",
+          { class: "row", style: { marginTop: "14px" } },
+          el(
+            "button",
+            {
+              on: {
+                click: () => {
+                  app.prefs = cleanPrefs({ ...DEFAULT_PREFS, world: app.prefs.world });
+                  savePrefs(app.prefs);
+                  applyPrefs(app);
+                  fill2(app);
+                }
+              }
+            },
+            "Back to defaults"
+          ),
+          el(
+            "button",
+            { "data-settings-done": "yes", on: { click: () => showSettings(app, false) } },
+            "Done"
+          )
+        )
+      )
+    );
+  }
+  function showSettings(app, on) {
+    app.ui.settingsOpen = on;
+    byId("settings").classList.toggle("hidden", !on);
+    if (on) fill2(app);
+  }
+  function attachSettingsKeys(app) {
+    window.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && app.ui.settingsOpen) showSettings(app, false);
+    });
+  }
+
   // src/ui/menu.js
   function randomSeed() {
     return Math.floor(Math.random() * 1e6);
+  }
+  var showNumber = (v) => String(Number(v.toPrecision(3)));
+  function tunableRow(app, t, values, onChange) {
+    const out = el("span", {});
+    const warn = el("div", { class: "warn" });
+    const show = () => {
+      out.textContent = showNumber(values[t.key]);
+      warn.textContent = sweepWarning(t.key, values[t.key]) ?? "";
+    };
+    const input = el("input", {
+      type: "range",
+      min: "0",
+      max: String(SLIDER_STEPS),
+      step: "1",
+      value: String(valueToSlider(t, values[t.key])),
+      "aria-label": tunableLabel(t.key),
+      "data-tunable": t.key,
+      on: {
+        input: (e) => {
+          values[t.key] = sliderToValue(t, Number(e.target.value));
+          show();
+          onChange();
+        }
+      }
+    });
+    show();
+    return el(
+      "div",
+      { class: "slider" },
+      el("label", {}, el("span", {}, tunableLabel(t.key)), out),
+      input,
+      el("div", { class: "note" }, t.effect),
+      warn
+    );
+  }
+  function worldOptions(app) {
+    const box = el("div", {});
+    const note = el("div", { class: "note" });
+    const presetSel = el(
+      "select",
+      {
+        "aria-label": "World preset",
+        "data-world": "preset",
+        on: {
+          change: (e) => {
+            if (e.target.value !== CUSTOM_PRESET)
+              app.setPref("world", choiceFromPreset(e.target.value));
+            draw();
+          }
+        }
+      },
+      WORLD_PRESETS.map((p) => el("option", { value: p.id }, p.label)),
+      el("option", { value: CUSTOM_PRESET }, "Custom")
+    );
+    const rivalSel = el("select", {
+      "aria-label": "Rival colonies",
+      "data-world": "rivals",
+      on: {
+        change: (e) => {
+          app.setPref("world", {
+            ...app.prefs.world,
+            preset: CUSTOM_PRESET,
+            rivals: Number(e.target.value)
+          });
+          draw();
+        }
+      }
+    });
+    for (let k = 0; k <= MAX_RIVALS; k++)
+      rivalSel.append(el("option", { value: String(k) }, String(k)));
+    const advanced = el("div", {});
+    const details = el(
+      "details",
+      {},
+      el("summary", { style: { cursor: "pointer" } }, "Advanced: every value in the simulation"),
+      advanced
+    );
+    function draw() {
+      const choice = app.prefs.world;
+      presetSel.value = choice.preset;
+      rivalSel.value = String(choice.rivals);
+      note.textContent = presetById(choice.preset)?.text ?? "Your own world. Scenarios keep their own rules.";
+      clear(advanced);
+      const values = defaultParams(choice.params);
+      const changed = () => {
+        const params = {};
+        for (const t of TUNABLES) if (values[t.key] !== t.def) params[t.key] = values[t.key];
+        app.setPref("world", { preset: CUSTOM_PRESET, rivals: app.prefs.world.rivals, params });
+        presetSel.value = CUSTOM_PRESET;
+        note.textContent = "Your own world. Scenarios keep their own rules.";
+      };
+      advanced.append(
+        el(
+          "p",
+          { class: "note" },
+          "Warnings come from the sensitivity sweep, which ran each value alone, with four colonies. Combinations are untested, which is half the fun."
+        )
+      );
+      for (const group of GROUP_ORDER) {
+        advanced.append(el("h3", {}, group));
+        for (const t of TUNABLES) {
+          if (t.group === group) advanced.append(tunableRow(app, t, values, changed));
+        }
+      }
+    }
+    box.append(
+      el("div", { class: "row" }, el("b", {}, "World"), presetSel),
+      note,
+      el(
+        "div",
+        { class: "row", style: { margin: "6px 0" } },
+        el("b", {}, "Rival colonies"),
+        rivalSel
+      ),
+      details
+    );
+    draw();
+    return box;
   }
   function speciesEditor(app, seed, fail) {
     const choices = {};
@@ -10585,6 +11406,7 @@
               click: () => app.newGame({
                 seed: seed(),
                 mode: "sandbox",
+                ...worldOptionsFrom(app.prefs.world),
                 species: { ...choices, name: name.value }
               }).catch(fail)
             }
@@ -10646,26 +11468,41 @@
           { class: "tag" },
           "Ants are simple. The colony is not. You are a gardener, not a general."
         ),
-        el("h2", {}, "A new colony"),
+        el(
+          "div",
+          { class: "row" },
+          el("h2", {}, "A new colony"),
+          el(
+            "button",
+            { "data-open-settings": "menu", on: { click: () => showSettings(app, true) } },
+            "Settings"
+          )
+        ),
         el(
           "div",
           { class: "choices" },
           start(
             "A lone queen",
             "Begin as the first day of a colony. Sandbox rules, all tools free.",
-            () => app.newGame({ seed: seed(), mode: "sandbox" }).catch(fail),
+            () => app.newGame({ seed: seed(), mode: "sandbox", ...worldOptionsFrom(app.prefs.world) }).catch(fail),
             "sandbox"
           ),
           start(
             "An established colony",
             "Start with a working nest and sixty workers.",
-            () => app.newGame({ seed: seed(), mode: "sandbox", start: "established", workers: 60 }).catch(fail),
+            () => app.newGame({
+              seed: seed(),
+              mode: "sandbox",
+              start: "established",
+              workers: 60,
+              ...worldOptionsFrom(app.prefs.world)
+            }).catch(fail),
             "established"
           ),
           start(
             "Terrarium",
             "No interface and no goals. Watch the colony run itself.",
-            () => app.newGame({ seed: seed(), mode: "terrarium" }).catch(fail),
+            () => app.newGame({ seed: seed(), mode: "terrarium", ...worldOptionsFrom(app.prefs.world) }).catch(fail),
             "terrarium"
           )
         ),
@@ -10675,6 +11512,8 @@
           el("span", { class: "note" }, "Seed: the same number grows the same world."),
           seedInput
         ),
+        el("h2", {}, "The world"),
+        worldOptions(app),
         el("h2", {}, "Design a species"),
         speciesEditor(app, seed, fail),
         el("h2", {}, "Scenarios"),
@@ -10831,11 +11670,6 @@
       },
       "Ant eye"
     );
-    const hide = el(
-      "button",
-      { title: "Hide the interface (U)", on: { click: () => app.setTerrarium(true) } },
-      "Hide UI"
-    );
     const mute = el(
       "button",
       {
@@ -10843,11 +11677,17 @@
         on: {
           click: () => {
             app.resumeAudio();
-            mute.textContent = app.toggleMute() ? "Sound off" : "Sound on";
+            app.setPref("muted", !app.prefs.muted);
           }
         }
       },
       "Sound on"
+    );
+    app.ui.mute = mute;
+    const settings = el(
+      "button",
+      { "data-open-settings": "hud", on: { click: () => showSettings(app, true) } },
+      "Settings"
     );
     const menu = el("button", { on: { click: () => showMenu(app, true) } }, "Menu");
     hud.append(
@@ -10855,7 +11695,7 @@
       el("div", { class: "bar" }, stats.pop, stats.brood, stats.food),
       el("div", { class: "bar" }, pause, stepBtn, speedSel, lapse, stats.speed),
       el("div", { class: "bar" }, viewBtn, heat, antEye),
-      el("div", { class: "bar" }, hide, mute, menu)
+      el("div", { class: "bar" }, mute, settings, menu)
     );
     app.ui.pause = pause;
     app.ui.speedSel = speedSel;
@@ -11145,7 +11985,7 @@
       { passive: false }
     );
     window.addEventListener("keydown", (e) => {
-      if (!app.world) return;
+      if (!app.world || app.ui.settingsOpen) return;
       const active = document.activeElement;
       const typing = active?.tagName === "SELECT" || active?.tagName === "INPUT" && active.type !== "range";
       if (typing) return;
@@ -11373,6 +12213,7 @@
               on: {
                 click: () => {
                   ob.done = true;
+                  app.setPref("hints", false);
                 }
               }
             },
@@ -12112,7 +12953,8 @@
       lastPanel: 0,
       lastAutosave: 0,
       pointer: null,
-      scenario: null
+      scenario: null,
+      prefs: loadPrefs()
     };
     window.__formicary = app;
     app.debug = { spawnHazard, renderFrame };
@@ -12145,7 +12987,7 @@
       refreshPanel(app, true);
     };
     app.setTerrarium = (on) => setTerrarium(app, on);
-    app.toggleMute = () => toggleMute(app.audio);
+    app.setPref = (key, value) => setPref(app, key, value);
     app.step = () => {
       app.paused = true;
       if (app.world) stepWorld(app.world);
@@ -12157,6 +12999,8 @@
     buildTools(app);
     buildPanels(app);
     attachInput(app);
+    attachSettingsKeys(app);
+    applyPrefs(app);
     const resize = () => resizeRenderer(
       app.renderer,
       window.innerWidth,
@@ -12207,7 +13051,10 @@
     app.compare = null;
     app.parallel = null;
     app.tickDebt = 0;
-    resetOnboarding(app, mode === "terrarium" || mode === "campaign" || world.tick > 0);
+    resetOnboarding(
+      app,
+      !app.prefs.hints || mode === "terrarium" || mode === "campaign" || world.tick > 0
+    );
     showMenu(app, false);
     setTerrarium(app, mode === "terrarium");
     refreshPanel(app, true);
@@ -12302,6 +13149,7 @@
     if (!app.world) return;
     advance(app, dt);
     adaptQuality(app.renderer, app.fps);
+    app.renderer.simDaysPerSecond = app.measuredSpeed * TICKS_PER_SECOND / TICKS_PER_DAY;
     renderFrame(app.renderer, app.world);
     updateAudio(app.audio, app.world, app.renderer.view);
     if (now - app.lastHud > HUD_PERIOD_MS) {

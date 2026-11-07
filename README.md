@@ -52,7 +52,10 @@ Everything you do is a suggestion. The colony decides how far to follow it.
 | . | One tick |
 | V | Switch between surface and nest |
 | U | Hide or show the interface |
+| Esc | Close Settings |
 | Esc | Drop the current tool and selection |
+
+**Settings**, in the top bar and the main menu, has day and night lighting, graphics quality, volume and hints. They apply at once, are remembered on this machine, and never change the colony. Lighting has three modes: always on, steady at high speed (the default, which fades day and night out from about 8x so that fast play does not flicker), and off, which keeps the picture in daylight while ants keep their own hours.
 
 The **Timelapse** button runs as fast as your machine can, for watching seasons pass. **Ant eye** goes in close. Every chemical, traffic, food, temperature and humidity has a heatmap, in the menu at the top.
 
@@ -61,6 +64,7 @@ The **Timelapse** button runs as fast as your machine can, for watching seasons 
 - **A lone queen**: sandbox, with every tool free.
 - **An established colony**: start with a working nest and sixty workers.
 - **Terrarium**: no interface and no goals. Watch it run itself.
+- **The world**: on the main menu, choose Gentle, Standard or Harsh, and how many rivals. Advanced exposes every value in the simulation, and warns where testing saw colonies die. The options are saved with the colony, and scenarios keep their own rules.
 - **Design a species**: choose speed, strength, size, bite, toughness and boldness. Everything you ask for raises what every ant burns.
 - **Scenarios**: found a colony, survive a harsh winter, outcompete a rival, recover from a flood, hold off raiders, colonise the garden, live beside a gardener, or outlast a swarm of army ants.
 

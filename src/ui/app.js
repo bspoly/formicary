@@ -1,5 +1,6 @@
 // The application: game loop, menus, and wiring between the sim, the renderer and the DOM.
-import { createAudio, updateAudio, resumeAudio, toggleMute } from '../audio/audio.js';
+import { createAudio, updateAudio, resumeAudio } from '../audio/audio.js';
+import { TICKS_PER_DAY } from '../data/constants.js';
 import { createScenarioWorld } from '../player/campaign.js';
 import { spawnHazard } from '../surface/hazards.js';
 import {
@@ -27,6 +28,7 @@ import { renderInspector } from './inspector.js';
 import { buildMenu, showMenu } from './menu.js';
 import { renderHint, resetOnboarding } from './onboarding.js';
 import { buildPanels, refreshPanel } from './panels.js';
+import { applyPrefs, attachSettingsKeys, loadPrefs, setPref } from './settings.js';
 import { buildTools } from './tools.js';
 
 const TICKS_PER_SECOND = 20;
@@ -61,6 +63,7 @@ export function startApp() {
     lastAutosave: 0,
     pointer: null,
     scenario: null,
+    prefs: loadPrefs(),
   };
   // For the browser playtest, and for anyone curious in the console.
   window.__formicary = app;
@@ -97,7 +100,7 @@ export function startApp() {
     refreshPanel(app, true);
   };
   app.setTerrarium = (on) => setTerrarium(app, on);
-  app.toggleMute = () => toggleMute(app.audio);
+  app.setPref = (key, value) => setPref(app, key, value);
   app.step = () => {
     app.paused = true;
     if (app.world) stepWorld(app.world);
@@ -110,6 +113,8 @@ export function startApp() {
   buildTools(app);
   buildPanels(app);
   attachInput(app);
+  attachSettingsKeys(app);
+  applyPrefs(app);
 
   const resize = () =>
     resizeRenderer(
@@ -168,7 +173,10 @@ function installWorld(app, world, mode) {
   app.compare = null;
   app.parallel = null;
   app.tickDebt = 0;
-  resetOnboarding(app, mode === 'terrarium' || mode === 'campaign' || world.tick > 0);
+  resetOnboarding(
+    app,
+    !app.prefs.hints || mode === 'terrarium' || mode === 'campaign' || world.tick > 0,
+  );
   showMenu(app, false);
   setTerrarium(app, mode === 'terrarium');
   refreshPanel(app, true);
@@ -274,6 +282,7 @@ function frame(app, now) {
   if (!app.world) return;
   advance(app, dt);
   adaptQuality(app.renderer, app.fps);
+  app.renderer.simDaysPerSecond = (app.measuredSpeed * TICKS_PER_SECOND) / TICKS_PER_DAY;
   renderFrame(app.renderer, app.world);
   updateAudio(app.audio, app.world, app.renderer.view);
   if (now - app.lastHud > HUD_PERIOD_MS) {

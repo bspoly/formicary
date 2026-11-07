@@ -3,6 +3,7 @@ import { dateString } from '../sim/time.js';
 import { HEATMAPS, NEST_HEATMAPS } from '../render/heatmap.js';
 import { byId, clear, el, fmt } from './dom.js';
 import { showMenu } from './menu.js';
+import { showSettings } from './settings.js';
 
 const WEATHER_WORDS = {
   clear: 'clear',
@@ -95,11 +96,6 @@ export function buildHud(app) {
     },
     'Ant eye',
   );
-  const hide = el(
-    'button',
-    { title: 'Hide the interface (U)', on: { click: () => app.setTerrarium(true) } },
-    'Hide UI',
-  );
   const mute = el(
     'button',
     {
@@ -107,11 +103,17 @@ export function buildHud(app) {
       on: {
         click: () => {
           app.resumeAudio();
-          mute.textContent = app.toggleMute() ? 'Sound off' : 'Sound on';
+          app.setPref('muted', !app.prefs.muted);
         },
       },
     },
     'Sound on',
+  );
+  app.ui.mute = mute;
+  const settings = el(
+    'button',
+    { 'data-open-settings': 'hud', on: { click: () => showSettings(app, true) } },
+    'Settings',
   );
   const menu = el('button', { on: { click: () => showMenu(app, true) } }, 'Menu');
   hud.append(
@@ -119,7 +121,7 @@ export function buildHud(app) {
     el('div', { class: 'bar' }, stats.pop, stats.brood, stats.food),
     el('div', { class: 'bar' }, pause, stepBtn, speedSel, lapse, stats.speed),
     el('div', { class: 'bar' }, viewBtn, heat, antEye),
-    el('div', { class: 'bar' }, hide, mute, menu),
+    el('div', { class: 'bar' }, mute, settings, menu),
   );
   app.ui.pause = pause;
   app.ui.speedSel = speedSel;

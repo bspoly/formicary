@@ -98,6 +98,7 @@ export function renderHint(app) {
             on: {
               click: () => {
                 ob.done = true;
+                app.setPref('hints', false);
               },
             },
           },

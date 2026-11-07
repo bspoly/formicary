@@ -264,7 +264,7 @@ export function attachInput(app) {
   );
 
   window.addEventListener('keydown', (e) => {
-    if (!app.world) return;
+    if (!app.world || app.ui.settingsOpen) return;
     const active = document.activeElement;
     const typing =
       active?.tagName === 'SELECT' || (active?.tagName === 'INPUT' && active.type !== 'range');

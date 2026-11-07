@@ -13,7 +13,6 @@ import {
   PUPA,
   TR_BARRIER,
 } from '../data/constants.js';
-import { daylight } from '../sim/time.js';
 import { drawAntLayer } from './antlayer.js';
 import {
   makeOverlay,
@@ -21,6 +20,7 @@ import {
   paintNestHeatmap,
   paintSurfaceHeatmap,
 } from './heatmap.js';
+import { easeBlend, lightAt, shownWeather, targetBlend } from './lighting.js';
 import { drawHazard, drawResource } from './sprites.js';
 import { makeGrainTile, renderSoil, renderTerrain } from './textures.js';
 
@@ -67,6 +67,12 @@ export function createRenderer(canvas) {
     terrarium: false,
     plain: false,
     slowFrames: 0,
+    qualityMode: 'auto',
+    lightingMode: 'steady',
+    lightBlend: 0,
+    shownRain: null,
+    shownTemp: null,
+    simDaysPerSecond: 0,
     width: canvas.width,
     height: canvas.height,
     dpr: 1,
@@ -138,6 +144,10 @@ function clampCamera(r, world) {
  * purely decorative effects when it is struggling. The hysteresis stops it flickering between modes.
  */
 export function adaptQuality(r, fps) {
+  if (r.qualityMode !== 'auto') {
+    r.plain = r.qualityMode === 'low';
+    return;
+  }
   if (fps < PLAIN_BELOW_FPS) r.slowFrames++;
   else if (fps > FANCY_ABOVE_FPS) r.slowFrames = Math.max(-FANCY_AFTER_FRAMES, r.slowFrames - 1);
   if (r.slowFrames > PLAIN_AFTER_FRAMES) {
@@ -354,22 +364,23 @@ function drawGhost(r, ctx, view) {
 function atmosphere(r, world) {
   const ctx = r.ctx;
   if (!r.plain) softFocus(r);
-  const light = daylight(world.tick);
+  const light = lightAt(world.tick, r.lightBlend);
   const w = world.weather;
-  const dark = (1 - light) * 0.5 + w.rain * 0.14;
+  const dark = (1 - light) * 0.5 + r.shownRain * 0.14;
   if (dark > 0.01) {
     ctx.fillStyle = `rgba(18,24,56,${dark})`;
     ctx.fillRect(0, 0, r.width, r.height);
   }
-  if (!r.plain && light > 0.1 && w.rain < 0.3 && dark < 0.2) {
+  if (!r.plain && light > 0.1 && r.shownRain < 0.3 && dark < 0.2) {
     ctx.save();
     ctx.globalCompositeOperation = 'soft-light';
     ctx.fillStyle = `rgba(255,226,170,${0.26 * light})`;
     ctx.fillRect(0, 0, r.width, r.height);
     ctx.restore();
   }
-  if (w.temp < 2) {
-    ctx.fillStyle = `rgba(210,225,240,${Math.min(0.28, (2 - w.temp) * 0.03)})`;
+  const temp = r.shownTemp;
+  if (temp < 2) {
+    ctx.fillStyle = `rgba(210,225,240,${Math.min(0.28, (2 - temp) * 0.03)})`;
     ctx.fillRect(0, 0, r.width, r.height);
   }
   if (w.rain > 0.05) drawRain(r, w);
@@ -540,10 +551,10 @@ function renderNest(r, world) {
     antScale: NEST_ANT_SCALE,
   };
   // Sky above ground, with the hour and the season in it.
-  const light = daylight(world.tick);
+  const light = lightAt(world.tick, r.lightBlend);
   const skyTop = view.oy - SKY_HEIGHT_CELLS * view.z;
   const g = ctx.createLinearGradient(0, skyTop, 0, view.oy);
-  const sky = world.weather.rain > 0.3 ? [110, 120, 130] : [132, 176, 214];
+  const sky = r.shownRain > 0.3 ? [110, 120, 130] : [132, 176, 214];
   const shadeSky = (k) =>
     `rgb(${(sky[0] * k + 16) | 0},${(sky[1] * k + 20) | 0},${(sky[2] * k + 42) | 0})`;
   g.addColorStop(0, shadeSky(0.25 + 0.7 * light));
@@ -734,6 +745,9 @@ function drawChamberLabels(ctx, nest, view, r) {
 
 export function renderFrame(r, world) {
   r.frame++;
+  r.lightBlend = easeBlend(r.lightBlend, targetBlend(r.lightingMode, r.simDaysPerSecond));
+  r.shownRain = shownWeather(r.shownRain ?? world.weather.rain, world.weather.rain, r.lightBlend);
+  r.shownTemp = shownWeather(r.shownTemp ?? world.weather.temp, world.weather.temp, r.lightBlend);
   clampCamera(r, world);
   const A = world.ants;
   if (r.follow >= 0) {
