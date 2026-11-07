@@ -274,8 +274,10 @@ test('a tended garden has sugar spills and a busy gardener', () => {
   assert.equal(w.humanGarden, true);
   const kinds = new Set();
   const hazards = new Set();
-  for (let d = 0; d < 20; d++) {
-    runTicks(w, DAY);
+  // A foot or a mower is gone within the day, so looking once a day can miss every visit.
+  const LOOK_EVERY = 10;
+  for (let t = 0; t < 20 * DAY; t += LOOK_EVERY) {
+    runTicks(w, LOOK_EVERY);
     for (const r of w.resources) kinds.add(r.kind);
     for (const h of w.hazards) hazards.add(h.key);
   }

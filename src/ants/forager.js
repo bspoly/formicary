@@ -2,6 +2,9 @@
 // No part of this code knows about paths. An ant smells, turns, walks and drops chemical.
 import {
   BLOCK_WATER,
+  BRUSH_DECLINED,
+  BRUSH_FOLLOWING,
+  BRUSH_NONE,
   L_DRY,
   L_NONE,
   L_SUBSTRATE,
@@ -73,8 +76,8 @@ const BRIDGE_CHANCE_TRAIL = 0.02;
 const BRIDGE_CHANCE_LOST = 0.002;
 const SIP_BELOW = 0.6;
 const SIP_AMOUNT = 0.35;
-const TRUST_GAIN = 0.01;
-const TRUST_LOSS = 0.998;
+/** How far one paint follower's outcome moves the colony's trust in paint. */
+const TRUST_RATE = 0.05;
 const TRUST_MIN = 0.25;
 const GIVE_WAY_TICKS = 3;
 const IDENTITY_PERIOD = 6;
@@ -112,6 +115,17 @@ function avoidOncoming(world, i) {
     A.timer[i] = GIVE_WAY_TICKS;
     return true;
   });
+}
+
+/**
+ * The colony's trust in paint is a running share of the ants that followed it and came back with
+ * food. Ants that never took the paint teach it nothing, so trust holds still while nothing is
+ * painted, and a player who starts late is believed as readily as one who started early.
+ */
+function judgePaint(colony, found) {
+  if (colony.brushTrust === undefined) return;
+  const t = colony.brushTrust + TRUST_RATE * ((found ? 1 : 0) - colony.brushTrust);
+  colony.brushTrust = Math.max(TRUST_MIN, t);
 }
 
 /** Picks up as much as the ant can carry and turns for home. */
@@ -153,9 +167,8 @@ export function harvest(world, i, r) {
   if (world.tripLog) {
     world.tripLog.push({ tick: world.tick, kind: 'out', len: A.tripLen[i], id: r.id });
   }
-  if (world.fields.attract.a[(A.y[i] | 0) * world.surface.w + (A.x[i] | 0)] > 0.3) {
-    colony.brushTrust = Math.min(1, (colony.brushTrust ?? 1) + TRUST_GAIN);
-  }
+  if (A.brush[i] === BRUSH_FOLLOWING) judgePaint(colony, true);
+  A.brush[i] = BRUSH_NONE;
   A.steps[i] = 0;
   A.tripLen[i] = 0;
   A.wall[i] = 0;
@@ -184,7 +197,7 @@ function polariseOnTrail(world, i) {
  * The player's brush and the colony's memory of death bend an ant's heading without forcing it.
  * Painted trails carry less weight when they keep leading nowhere (see colony.brushTrust).
  */
-function chemicalBias(world, i, colony) {
+function chemicalBias(world, i, paintWeight) {
   const A = world.ants;
   const s = world.surface;
   const w = s.w;
@@ -198,14 +211,25 @@ function chemicalBias(world, i, colony) {
   const li = ly * w + lx;
   const ri = ry * w + rx;
   const f = world.fields;
-  // Only the player paints, and only for their own colony. Repellent and danger trouble everyone.
-  const trust = colony.id === 0 ? (colony.brushTrust ?? 1) : 0;
-  const left = f.attract.a[li] * trust - f.repel.a[li] - f.danger.a[li] * DANGER_WEIGHT;
-  const right = f.attract.a[ri] * trust - f.repel.a[ri] - f.danger.a[ri] * DANGER_WEIGHT;
+  const left = f.attract.a[li] * paintWeight - f.repel.a[li] - f.danger.a[li] * DANGER_WEIGHT;
+  const right = f.attract.a[ri] * paintWeight - f.repel.a[ri] - f.danger.a[ri] * DANGER_WEIGHT;
   let turn = (right - left) * BRUSH_GAIN;
   if (turn > BRUSH_MAX_TURN) turn = BRUSH_MAX_TURN;
   else if (turn < -BRUSH_MAX_TURN) turn = -BRUSH_MAX_TURN;
   A.h[i] = h + turn;
+}
+
+/**
+ * How strongly paint bends this ant's heading. Only the player paints, and only for their own
+ * colony. A follower feels it fully, and a lost ant as much as the colony trusts the painter, which
+ * is how it comes to find the paint at all. An ant on a real trail, or one that has already turned
+ * the paint down this trip, is not dragged off its way.
+ */
+function paintPull(colony, brush, guided) {
+  if (colony.id !== 0) return 0;
+  if (brush === BRUSH_FOLLOWING) return 1;
+  if (brush === BRUSH_DECLINED || guided) return 0;
+  return colony.brushTrust ?? 1;
 }
 
 /** An ant facing water may decide to link up. It needs a reason to think it worth crossing. */
@@ -284,16 +308,35 @@ export function stepSearch(world, i) {
     A.timer[i]--;
     guided = true;
   } else {
-    const trail = steerByField(world, i, colony.fields.food.a, s.w, s.h);
-    guided = trail >= TRAIL_PRESENT;
-    if (guided && A.wall[i] === 0) polariseOnTrail(world, i);
+    const paint = world.fields.attract.a;
+    // An ant that took the paint keeps to it while it lasts. Otherwise the first whiff of an older
+    // trail carries it off to a site the colony already knows, and paint near a busy nest is wasted.
+    if (A.brush[i] === BRUSH_FOLLOWING) {
+      guided = steerByField(world, i, paint, s.w, s.h) >= PAINT_FOLLOW_MIN;
+      if (guided && A.wall[i] === 0) polariseOnTrail(world, i);
+    }
+    if (!guided) {
+      const trail = steerByField(world, i, colony.fields.food.a, s.w, s.h);
+      guided = trail >= TRAIL_PRESENT;
+      if (guided && A.wall[i] === 0) polariseOnTrail(world, i);
+    }
     if (!guided) {
       const rec = steerByField(world, i, colony.fields.recruit.a, s.w, s.h);
       guided = rec >= RECRUIT_MIN;
     }
-    // A painted trail is followed like a real one, by as many ants as still trust the painter.
-    if (!guided && colony.id === 0 && rand(world.rng) < (colony.brushTrust ?? 1)) {
-      guided = steerByField(world, i, world.fields.attract.a, s.w, s.h) >= PAINT_FOLLOW_MIN;
+    // A lost ant that comes upon paint decides once whether to take it, as often as the colony
+    // trusts the painter. Deciding every tick would make nearly every ant take it in the end. An ant
+    // with a site in mind keeps to it: paint only sways those at the door, deciding where to go.
+    if (
+      !guided &&
+      colony.id === 0 &&
+      A.brush[i] === BRUSH_NONE &&
+      A.memQ[i] === 0 &&
+      paint[cell] >= PAINT_FOLLOW_MIN &&
+      steerByField(world, i, paint, s.w, s.h) >= PAINT_FOLLOW_MIN
+    ) {
+      guided = rand(world.rng) < (colony.brushTrust ?? 1);
+      A.brush[i] = guided ? BRUSH_FOLLOWING : BRUSH_DECLINED;
     }
     if (!guided && A.memQ[i] > 0 && A.wall[i] === 0) {
       const dx = A.memX[i] - x;
@@ -302,7 +345,7 @@ export function stepSearch(world, i) {
       else A.h[i] += angleDiff(Math.atan2(dy, dx), A.h[i]) * MEMORY_PULL;
     }
   }
-  if (!canEat) chemicalBias(world, i, colony);
+  if (!canEat) chemicalBias(world, i, paintPull(colony, A.brush[i], guided));
   A.h[i] += (rand(world.rng) - 0.5) * p.turnNoise * A.noise[i];
   avoidOncoming(world, i);
 
@@ -385,9 +428,8 @@ export function stepReturn(world, i) {
 function arriveHome(world, i) {
   const A = world.ants;
   const colony = world.colonies[A.colony[i]];
-  if (colony.brushTrust !== undefined && A.load[i] <= 0) {
-    colony.brushTrust = Math.max(TRUST_MIN, colony.brushTrust * TRUST_LOSS);
-  }
+  if (A.brush[i] === BRUSH_FOLLOWING) judgePaint(colony, false);
+  A.brush[i] = BRUSH_NONE;
   if (colony.abstractNest) {
     arriveAbstractHome(world, i);
     return;

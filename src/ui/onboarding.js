@@ -16,7 +16,7 @@ const STEPS = [
     done: (app) => app.renderer.heatmap === 'food',
   },
   {
-    text: 'An experiment: pick Paint trail, and draw a line from the entrance across open ground. See how foragers react, then see how they lose interest if it leads to nothing.',
+    text: 'An experiment: pick Paint trail, and draw a line from the entrance across open ground. Watch foragers take it. If it leads to nothing, Trust in your trails on the Colony tab falls, and fewer follow.',
     done: (app) => (app.world.stats.brushStrokes ?? 0) >= 3,
   },
   {

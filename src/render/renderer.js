@@ -18,9 +18,11 @@ import {
 import { drawAntLayer } from './antlayer.js';
 import {
   makeOverlay,
+  PAINT_COLOUR,
   paintGroundOverlay,
   paintNestHeatmap,
   paintSurfaceHeatmap,
+  REPEL_COLOUR,
 } from './heatmap.js';
 import { easeBlend, lightAt, shownWeather, targetBlend } from './lighting.js';
 import { drawHazard, drawResource } from './sprites.js';
@@ -46,6 +48,8 @@ const MIN_ZOOM = 1;
 const MAX_ZOOM = 48;
 const RAIN_DROPS = 170;
 const SKY_HEIGHT_CELLS = 10;
+const PENDING_DEFAULT_RADIUS = 3;
+const PENDING_ALPHA = 0.35;
 
 export function createRenderer(canvas) {
   return {
@@ -249,6 +253,7 @@ function renderSurface(r, world) {
   drawGroundImage(ctx, r, r.ground.canvas, world, view);
   drawGrain(r, ctx, view);
   drawBarriers(ctx, s, view);
+  drawPendingStrokes(ctx, world, view);
 
   if (r.heatmap !== 'none') {
     if (r.frame % HEAT_PERIOD_FRAMES === 0) paintSurfaceHeatmap(r.heat, world, r.heatmap);
@@ -291,6 +296,30 @@ function drawGrain(r, ctx, view) {
   ctx.fillStyle = r.grain;
   ctx.fillRect(0, 0, view.w, view.h);
   ctx.restore();
+}
+
+/**
+ * Brush strokes reach the world at the start of the next tick. While the game is paused that is
+ * never, so strokes not yet applied are drawn here, or painting a plan while paused shows nothing.
+ */
+function drawPendingStrokes(ctx, world, view) {
+  for (const c of world.commands) {
+    if (c.type !== 'paint' || !Number.isFinite(c.x) || !Number.isFinite(c.y)) continue;
+    const r = Number.isFinite(c.r) ? c.r : PENDING_DEFAULT_RADIUS;
+    const [red, green, blue] = c.field === 'attract' ? PAINT_COLOUR : REPEL_COLOUR;
+    const x = c.x * view.z + view.ox;
+    const y = c.y * view.z + view.oy;
+    const radius = r * view.z;
+    // Strongest in the middle and gone at the rim, as the deposit itself is, so the preview looks
+    // like the wash it turns into rather than a row of beads.
+    const g = ctx.createRadialGradient(x, y, 0, x, y, radius);
+    g.addColorStop(0, `rgba(${red},${green},${blue},${PENDING_ALPHA})`);
+    g.addColorStop(1, `rgba(${red},${green},${blue},0)`);
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(x, y, radius, 0, Math.PI * 2);
+    ctx.fill();
+  }
 }
 
 function drawBarriers(ctx, s, view) {

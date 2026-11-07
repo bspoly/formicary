@@ -3,7 +3,7 @@
 // the information side of trophallaxis and antennation, and works like the recruitment studied by
 // Seeley in honey bees and by Detrain and Deneubourg in ants. Sampling one recent report per
 // departure stands in for meeting one returning forager: nothing here reads a colony-wide "best".
-import { BLOCK_SOLID } from '../data/constants.js';
+import { BLOCK_SOLID, BRUSH_FOLLOWING, BRUSH_NONE } from '../data/constants.js';
 import { rand } from '../sim/rng.js';
 import { angleDiff, lineClear, senseAlong } from './move.js';
 
@@ -92,12 +92,14 @@ function curiousAboutPaint(world, i, colony) {
   if (heading === null) return false;
   world.ants.h[i] = heading;
   world.ants.memQ[i] = 0;
+  world.ants.brush[i] = BRUSH_FOLLOWING;
   return true;
 }
 
 /** The moment a forager leaves: what does it know, what has it heard, and which way does it go? */
 export function chooseDeparture(world, i, colony) {
   const A = world.ants;
+  A.brush[i] = BRUSH_NONE;
   if (rand(world.rng) < EXPLORE_CHANCE * A.noise[i]) {
     // It has to let go of what it knows, or memory turns it straight back to the old site.
     A.memQ[i] = 0;

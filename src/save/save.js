@@ -1,5 +1,6 @@
 // Saves, branches and their validation. A save is a JSON tree with typed arrays encoded by type.
 // Everything is validated before it replaces the running game: a corrupt file gives a clear error.
+import { createAntPool } from '../ants/pool.js';
 import { SAVE_MAGIC, SAVE_VERSION } from '../data/constants.js';
 import { SPECIES } from '../data/species.js';
 import { rebuildNav } from '../nest/nest.js';
@@ -231,6 +232,18 @@ function validateWorld(w) {
   }
 }
 
+/**
+ * A save made before a per-ant array existed has no such array. Rather than refuse the save, each
+ * missing one is added in its starting state, which is what every ant had before the array was used.
+ */
+export function upgradeWorld(world) {
+  const A = world.ants;
+  const blank = createAntPool(A.capacity);
+  for (const k of Object.keys(blank)) {
+    if (A[k] === undefined) A[k] = blank[k];
+  }
+}
+
 /** Parses and validates a save string. Throws with a readable message if anything is wrong. */
 export function deserialiseWorld(text) {
   let outer;
@@ -255,6 +268,7 @@ export function deserialiseWorld(text) {
     throw new Error(`Save is damaged: ${e.message}`);
   }
   validateWorld(world);
+  upgradeWorld(world);
   for (const c of world.colonies)
     c.species = { ...SPECIES[c.speciesId], ...(c.speciesOverrides ?? {}) };
   world.cache = { resDirty: true };

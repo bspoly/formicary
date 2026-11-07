@@ -147,6 +147,11 @@ export const L_WASTE = 5;
 export const L_CORPSE = 6;
 export const L_BROOD = 7;
 
+// What one trip makes of the player's paint. It is decided once per trip, then kept.
+export const BRUSH_NONE = 0;
+export const BRUSH_FOLLOWING = 1;
+export const BRUSH_DECLINED = 2;
+
 // Death causes
 export const DEATH_CAUSES = [
   'old age',

@@ -8,7 +8,8 @@ import { toolProbeReport } from './lib/toolprobe.js';
 
 const seeds = Number(process.argv[2] ?? 16);
 const years = Number(process.argv[3] ?? 2.5);
-const scenarioSeeds = Number(process.argv[4] ?? 12);
+// 24, so that the plain command gives the table the docs quote. 12 is too few to tell 8 apart from 6.
+const scenarioSeeds = Number(process.argv[4] ?? 24);
 const workers = process.argv[5] ? Number(process.argv[5]) : undefined;
 
 const TOOLS = [

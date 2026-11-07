@@ -124,6 +124,9 @@
   var L_WASTE = 5;
   var L_CORPSE = 6;
   var L_BROOD = 7;
+  var BRUSH_NONE = 0;
+  var BRUSH_FOLLOWING = 1;
+  var BRUSH_DECLINED = 2;
   var DEATH_CAUSES = [
     "old age",
     "starvation",
@@ -946,6 +949,8 @@
       memY: new Float32Array(n),
       memQ: new Float32Array(n),
       memV: new Float32Array(n),
+      // What this trip makes of the player's paint: one of the BRUSH_ codes in data/constants.js.
+      brush: new Uint8Array(n),
       homeX: new Float32Array(n),
       homeY: new Float32Array(n),
       steps: new Float32Array(n),
@@ -978,6 +983,7 @@
     ants.loadType[i] = 0;
     ants.loadQ[i] = 0;
     ants.memQ[i] = 0;
+    ants.brush[i] = 0;
     ants.infection[i] = 0;
     ants.steps[i] = 0;
     ants.tripLen[i] = 0;
@@ -3332,6 +3338,13 @@
     const h = A.h[i];
     const nx = A.x[i] + cosOf(h) * speed;
     const ny = A.y[i] + sinOf(h) * speed;
+    const outX = nx < 0 || nx >= s.w;
+    const outY = ny < 0 || ny >= s.h;
+    if (outX || outY) {
+      A.h[i] = outX && outY ? h + Math.PI : outX ? Math.PI - h : -h;
+      A.wall[i] = 0;
+      return false;
+    }
     if (!isBlocked(s, nx, ny, mask)) {
       placeAnt(A, i, nx, ny);
       A.tripLen[i] += speed;
@@ -3915,10 +3928,12 @@
     if (heading === null) return false;
     world.ants.h[i] = heading;
     world.ants.memQ[i] = 0;
+    world.ants.brush[i] = BRUSH_FOLLOWING;
     return true;
   }
   function chooseDeparture(world, i, colony) {
     const A = world.ants;
+    A.brush[i] = BRUSH_NONE;
     if (rand(world.rng) < EXPLORE_CHANCE * A.noise[i]) {
       A.memQ[i] = 0;
       A.h[i] = rand(world.rng) * 2 * Math.PI;
@@ -7540,8 +7555,7 @@
   var BRIDGE_CHANCE_LOST = 2e-3;
   var SIP_BELOW = 0.6;
   var SIP_AMOUNT = 0.35;
-  var TRUST_GAIN = 0.01;
-  var TRUST_LOSS = 0.998;
+  var TRUST_RATE = 0.05;
   var TRUST_MIN = 0.25;
   var GIVE_WAY_TICKS = 3;
   var IDENTITY_PERIOD = 6;
@@ -7570,6 +7584,11 @@
       A.timer[i] = GIVE_WAY_TICKS;
       return true;
     });
+  }
+  function judgePaint(colony, found) {
+    if (colony.brushTrust === void 0) return;
+    const t = colony.brushTrust + TRUST_RATE * ((found ? 1 : 0) - colony.brushTrust);
+    colony.brushTrust = Math.max(TRUST_MIN, t);
   }
   function harvest(world, i, r) {
     const A = world.ants;
@@ -7608,9 +7627,8 @@
     if (world.tripLog) {
       world.tripLog.push({ tick: world.tick, kind: "out", len: A.tripLen[i], id: r.id });
     }
-    if (world.fields.attract.a[(A.y[i] | 0) * world.surface.w + (A.x[i] | 0)] > 0.3) {
-      colony.brushTrust = Math.min(1, (colony.brushTrust ?? 1) + TRUST_GAIN);
-    }
+    if (A.brush[i] === BRUSH_FOLLOWING) judgePaint(colony, true);
+    A.brush[i] = BRUSH_NONE;
     A.steps[i] = 0;
     A.tripLen[i] = 0;
     A.wall[i] = 0;
@@ -7625,7 +7643,7 @@
     const a = A.memQ[i] > 0 ? Math.atan2(A.memY[i] - y, A.memX[i] - x) : Math.atan2(y - A.homeY[i], x - A.homeX[i]);
     A.h[i] += angleDiff(a, A.h[i]) * POLARISE;
   }
-  function chemicalBias(world, i, colony) {
+  function chemicalBias(world, i, paintWeight) {
     const A = world.ants;
     const s = world.surface;
     const w = s.w;
@@ -7639,13 +7657,18 @@
     const li = ly * w + lx;
     const ri = ry * w + rx;
     const f = world.fields;
-    const trust = colony.id === 0 ? colony.brushTrust ?? 1 : 0;
-    const left = f.attract.a[li] * trust - f.repel.a[li] - f.danger.a[li] * DANGER_WEIGHT;
-    const right = f.attract.a[ri] * trust - f.repel.a[ri] - f.danger.a[ri] * DANGER_WEIGHT;
+    const left = f.attract.a[li] * paintWeight - f.repel.a[li] - f.danger.a[li] * DANGER_WEIGHT;
+    const right = f.attract.a[ri] * paintWeight - f.repel.a[ri] - f.danger.a[ri] * DANGER_WEIGHT;
     let turn = (right - left) * BRUSH_GAIN;
     if (turn > BRUSH_MAX_TURN) turn = BRUSH_MAX_TURN;
     else if (turn < -BRUSH_MAX_TURN) turn = -BRUSH_MAX_TURN;
     A.h[i] = h + turn;
+  }
+  function paintPull(colony, brush, guided) {
+    if (colony.id !== 0) return 0;
+    if (brush === BRUSH_FOLLOWING) return 1;
+    if (brush === BRUSH_DECLINED || guided) return 0;
+    return colony.brushTrust ?? 1;
   }
   function waterEdge(world, i, smelled, guided) {
     const { ants: A, surface: s } = world;
@@ -7707,15 +7730,23 @@
       A.timer[i]--;
       guided = true;
     } else {
-      const trail = steerByField(world, i, colony.fields.food.a, s.w, s.h);
-      guided = trail >= TRAIL_PRESENT;
-      if (guided && A.wall[i] === 0) polariseOnTrail(world, i);
+      const paint2 = world.fields.attract.a;
+      if (A.brush[i] === BRUSH_FOLLOWING) {
+        guided = steerByField(world, i, paint2, s.w, s.h) >= PAINT_FOLLOW_MIN;
+        if (guided && A.wall[i] === 0) polariseOnTrail(world, i);
+      }
+      if (!guided) {
+        const trail = steerByField(world, i, colony.fields.food.a, s.w, s.h);
+        guided = trail >= TRAIL_PRESENT;
+        if (guided && A.wall[i] === 0) polariseOnTrail(world, i);
+      }
       if (!guided) {
         const rec = steerByField(world, i, colony.fields.recruit.a, s.w, s.h);
         guided = rec >= RECRUIT_MIN;
       }
-      if (!guided && colony.id === 0 && rand(world.rng) < (colony.brushTrust ?? 1)) {
-        guided = steerByField(world, i, world.fields.attract.a, s.w, s.h) >= PAINT_FOLLOW_MIN;
+      if (!guided && colony.id === 0 && A.brush[i] === BRUSH_NONE && A.memQ[i] === 0 && paint2[cell] >= PAINT_FOLLOW_MIN && steerByField(world, i, paint2, s.w, s.h) >= PAINT_FOLLOW_MIN) {
+        guided = rand(world.rng) < (colony.brushTrust ?? 1);
+        A.brush[i] = guided ? BRUSH_FOLLOWING : BRUSH_DECLINED;
       }
       if (!guided && A.memQ[i] > 0 && A.wall[i] === 0) {
         const dx = A.memX[i] - x;
@@ -7724,7 +7755,7 @@
         else A.h[i] += angleDiff(Math.atan2(dy, dx), A.h[i]) * MEMORY_PULL;
       }
     }
-    if (!canEat) chemicalBias(world, i, colony);
+    if (!canEat) chemicalBias(world, i, paintPull(colony, A.brush[i], guided));
     A.h[i] += (rand(world.rng) - 0.5) * p.turnNoise * A.noise[i];
     avoidOncoming(world, i);
     if (!colony.immortal && colony.counts.workers < TANDEM_SMALL_COLONY && A.memQ[i] > 0 && A.steps[i] < 4) {
@@ -7787,9 +7818,8 @@
   function arriveHome(world, i) {
     const A = world.ants;
     const colony = world.colonies[A.colony[i]];
-    if (colony.brushTrust !== void 0 && A.load[i] <= 0) {
-      colony.brushTrust = Math.max(TRUST_MIN, colony.brushTrust * TRUST_LOSS);
-    }
+    if (A.brush[i] === BRUSH_FOLLOWING) judgePaint(colony, false);
+    A.brush[i] = BRUSH_NONE;
     if (colony.abstractNest) {
       arriveAbstractHome(world, i);
       return;
@@ -8922,6 +8952,8 @@
   }
 
   // src/render/heatmap.js
+  var PAINT_COLOUR = [140, 255, 200];
+  var REPEL_COLOUR = [190, 120, 255];
   var HEATMAPS = {
     none: { label: "Off" },
     food: {
@@ -8951,7 +8983,7 @@
       read: (w) => w.colonies[0].fields.identity.a,
       max: 6
     },
-    brush: { label: "Your brush", ramp: [140, 255, 200], read: (w) => w.fields.attract.a, max: 12 },
+    brush: { label: "Your brush", ramp: PAINT_COLOUR, read: (w) => w.fields.attract.a, max: 12 },
     traffic: { label: "Ant traffic", ramp: [255, 245, 170], traffic: true, max: 6 },
     foodmap: { label: "Food on the ground", ramp: [120, 220, 80], foodmap: true, max: 40 },
     height: {
@@ -8999,6 +9031,10 @@
     brood: { label: "Brood scent", field: "brood", ramp: [250, 180, 170], max: 14 }
   };
   var TRAIL_MAX_ALPHA = 105;
+  var BRUSH_SHOWN_FROM = 0.2;
+  var BRUSH_BASE_ALPHA = 18;
+  var BRUSH_ALPHA_PER_UNIT = 14;
+  var BRUSH_MAX_ALPHA = 120;
   function makeOverlay(w, h) {
     const canvas = document.createElement("canvas");
     canvas.width = w;
@@ -9051,10 +9087,19 @@
     }
     overlay.ctx.putImageData(overlay.img, 0, 0);
   }
+  function brushPixel(px, j, colour, v) {
+    px[j] = colour[0];
+    px[j + 1] = colour[1];
+    px[j + 2] = colour[2];
+    const a = BRUSH_BASE_ALPHA + v * BRUSH_ALPHA_PER_UNIT;
+    px[j + 3] = a > BRUSH_MAX_ALPHA ? BRUSH_MAX_ALPHA : a;
+  }
   function paintGroundOverlay(overlay, world) {
     const px = overlay.img.data;
     const s = world.surface;
     const food2 = world.colonies[0].fields.food.a;
+    const paint2 = world.fields.attract.a;
+    const repel = world.fields.repel.a;
     const n = s.w * s.h;
     for (let i = 0; i < n; i++) {
       const j = i * 4;
@@ -9070,6 +9115,10 @@
         px[j + 1] = 70;
         px[j + 2] = 44;
         px[j + 3] = Math.min(230, 70 + m * 18);
+      } else if (repel[i] > BRUSH_SHOWN_FROM) {
+        brushPixel(px, j, REPEL_COLOUR, repel[i]);
+      } else if (paint2[i] > BRUSH_SHOWN_FROM) {
+        brushPixel(px, j, PAINT_COLOUR, paint2[i]);
       } else {
         const f = food2[i];
         if (f > 0.15) {
@@ -9791,6 +9840,8 @@
   var MAX_ZOOM = 48;
   var RAIN_DROPS = 170;
   var SKY_HEIGHT_CELLS = 10;
+  var PENDING_DEFAULT_RADIUS = 3;
+  var PENDING_ALPHA = 0.35;
   function createRenderer(canvas) {
     return {
       canvas,
@@ -9966,6 +10017,7 @@
     drawGroundImage(ctx, r, r.ground.canvas, world, view);
     drawGrain(r, ctx, view);
     drawBarriers(ctx, s, view);
+    drawPendingStrokes(ctx, world, view);
     if (r.heatmap !== "none") {
       if (r.frame % HEAT_PERIOD_FRAMES === 0) paintSurfaceHeatmap(r.heat, world, r.heatmap);
       drawGroundImage(ctx, r, r.heat.canvas, world, view);
@@ -10000,6 +10052,23 @@
     ctx.fillStyle = r.grain;
     ctx.fillRect(0, 0, view.w, view.h);
     ctx.restore();
+  }
+  function drawPendingStrokes(ctx, world, view) {
+    for (const c of world.commands) {
+      if (c.type !== "paint" || !Number.isFinite(c.x) || !Number.isFinite(c.y)) continue;
+      const r = Number.isFinite(c.r) ? c.r : PENDING_DEFAULT_RADIUS;
+      const [red, green, blue] = c.field === "attract" ? PAINT_COLOUR : REPEL_COLOUR;
+      const x = c.x * view.z + view.ox;
+      const y = c.y * view.z + view.oy;
+      const radius = r * view.z;
+      const g = ctx.createRadialGradient(x, y, 0, x, y, radius);
+      g.addColorStop(0, `rgba(${red},${green},${blue},${PENDING_ALPHA})`);
+      g.addColorStop(1, `rgba(${red},${green},${blue},0)`);
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(x, y, radius, 0, Math.PI * 2);
+      ctx.fill();
+    }
   }
   function drawBarriers(ctx, s, view) {
     const { w, h, terrain, bridge } = s;
@@ -10664,6 +10733,13 @@
       if (!Array.isArray(nest.chambers) || !Array.isArray(nest.entrances)) fail("nest lists missing");
     }
   }
+  function upgradeWorld(world) {
+    const A = world.ants;
+    const blank = createAntPool(A.capacity);
+    for (const k of Object.keys(blank)) {
+      if (A[k] === void 0) A[k] = blank[k];
+    }
+  }
   function deserialiseWorld(text) {
     let outer;
     try {
@@ -10687,6 +10763,7 @@
       throw new Error(`Save is damaged: ${e.message}`);
     }
     validateWorld(world);
+    upgradeWorld(world);
     for (const c of world.colonies)
       c.species = { ...SPECIES[c.speciesId], ...c.speciesOverrides ?? {} };
     world.cache = { resDirty: true };
@@ -10795,338 +10872,7 @@
   // src/data/sweepResults.js
   var SWEEP_SEEDS = 4;
   var SWEEP_YEARS = 2.25;
-  var SWEEP_RESULTS = {
-    foodEvap: [
-      [2e-4, 1],
-      [6325e-7, 1],
-      [16e-4, 1],
-      [6325e-6, 1],
-      [0.02, 0.75]
-    ],
-    homeEvap: [
-      [1e-4, 1],
-      [3162e-7, 1],
-      [8e-4, 1],
-      [3162e-6, 1],
-      [0.01, 1]
-    ],
-    trailDiffusion: [
-      [0, 1],
-      [0.03, 1],
-      [0.05, 1],
-      [0.15, 1],
-      [0.2, 1]
-    ],
-    depositBase: [
-      [0.1, 1],
-      [0.2991, 1],
-      [1.5, 1],
-      [2.675, 1],
-      [8, 1]
-    ],
-    depositDecay: [
-      [40, 1],
-      [106.4, 1],
-      [260, 1],
-      [752.1, 1],
-      [2e3, 0.75]
-    ],
-    senseK: [
-      [0.01, 1],
-      [0.04162, 1],
-      [0.15, 1],
-      [0.7208, 1],
-      [3, 1]
-    ],
-    antSpeed: [
-      [0.2, 1],
-      [0.5, 1],
-      [0.7, 1],
-      [1.1, 1],
-      [1.4, 1]
-    ],
-    turnNoise: [
-      [0.02, 1],
-      [0.05886, 1],
-      [0.24, 1],
-      [0.5097, 0.75],
-      [1.5, 1]
-    ],
-    senseAngle: [
-      [0.2, 1],
-      [0.475, 1],
-      [0.62, 1],
-      [1.025, 1],
-      [1.3, 1]
-    ],
-    senseDist: [
-      [1, 1],
-      [2.75, 1],
-      [5, 1],
-      [6.25, 1],
-      [8, 1]
-    ],
-    vectorWeight: [
-      [0, 1],
-      [0.25, 1],
-      [0.35, 1],
-      [0.75, 1],
-      [1, 1]
-    ],
-    searchRadius: [
-      [20, 1],
-      [70, 1],
-      [130, 1],
-      [170, 1],
-      [220, 1]
-    ],
-    loadCapacity: [
-      [0.5, 1],
-      [1.625, 1],
-      [2, 1],
-      [3.875, 1],
-      [5, 1]
-    ],
-    qualityWeight: [
-      [0, 1],
-      [0.75, 1],
-      [1.2, 1],
-      [2.25, 1],
-      [3, 1]
-    ],
-    resourceAbundance: [
-      [0.1, 1],
-      [0.2515, 0.75],
-      [1, 1],
-      [1.591, 1],
-      [4, 1]
-    ],
-    tandemRate: [
-      [0, 1],
-      [0.25, 1],
-      [0.75, 1],
-      [1, 1]
-    ],
-    forageNightFactor: [
-      [0, 1],
-      [0.25, 1],
-      [0.75, 1],
-      [1, 1]
-    ],
-    metabolism: [
-      [1e-4, 1],
-      [35e-5, 1],
-      [575e-6, 1],
-      [1525e-6, 1],
-      [2e-3, 0.75]
-    ],
-    starveRate: [
-      [2e-4, 1],
-      [5e-4, 1],
-      [6325e-7, 1],
-      [6325e-6, 1],
-      [0.02, 1]
-    ],
-    spoilRate: [
-      [0, 1],
-      [3e-5, 1],
-      [125e-6, 1],
-      [375e-6, 1],
-      [5e-4, 1]
-    ],
-    dormancyMetabolism: [
-      [0.02, 1],
-      [0.04865, 1],
-      [0.14, 1],
-      [0.2878, 1],
-      [0.7, 1]
-    ],
-    eggRate: [
-      [2, 1],
-      [4.681, 1],
-      [7, 1],
-      [25.64, 0.75],
-      [60, 1]
-    ],
-    plentyLaying: [
-      [0, 1],
-      [1, 1],
-      [1.5, 1],
-      [3, 1],
-      [4, 1]
-    ],
-    broodSpeed: [
-      [0.25, 0.75],
-      [0.9375, 1],
-      [1, 1],
-      [2.313, 1],
-      [3, 1]
-    ],
-    larvaFood: [
-      [0.3, 1],
-      [0.975, 1],
-      [1.3, 1],
-      [2.325, 0.75],
-      [3, 0.75]
-    ],
-    workerLifespan: [
-      [15, 1],
-      [65, 1],
-      [86.25, 1],
-      [228.8, 1],
-      [300, 1]
-    ],
-    queenLifespan: [
-      [2, 1],
-      [11.5, 1],
-      [15, 1],
-      [30.5, 1],
-      [40, 1]
-    ],
-    soldierFraction: [
-      [0, 1],
-      [0.06, 1],
-      [0.125, 1],
-      [0.375, 1],
-      [0.5, 0.5]
-    ],
-    thresholdNoise: [
-      [0, 1],
-      [0.25, 1],
-      [0.28, 1],
-      [0.75, 1],
-      [1, 1]
-    ],
-    taskReinforce: [
-      [0, 1],
-      [35e-4, 1],
-      [75e-4, 1],
-      [0.0225, 1],
-      [0.03, 1]
-    ],
-    taskPeriod: [
-      [10, 1],
-      [27.83, 1],
-      [70, 1],
-      [215.6, 1],
-      [600, 1]
-    ],
-    forageDrive: [
-      [0.2, 1],
-      [1, 1],
-      [1.15, 1],
-      [3.05, 1],
-      [4, 1]
-    ],
-    nurseDrive: [
-      [0.2, 1],
-      [1, 1],
-      [1.15, 1],
-      [3.05, 1],
-      [4, 1]
-    ],
-    digDrive: [
-      [0.1, 1],
-      [0.2515, 1],
-      [1, 1],
-      [1.591, 1],
-      [4, 1]
-    ],
-    guardDrive: [
-      [0.1, 1],
-      [0.2515, 1],
-      [1, 1],
-      [1.591, 1],
-      [4, 1]
-    ],
-    diseaseTransmission: [
-      [0, 1],
-      [0.012, 1],
-      [0.05, 1],
-      [0.15, 1],
-      [0.2, 1]
-    ],
-    diseaseProgress: [
-      [1e-5, 1],
-      [3761e-8, 1],
-      [12e-5, 1],
-      [5318e-7, 1],
-      [2e-3, 1]
-    ],
-    groomEffect: [
-      [0, 1],
-      [0.05, 1],
-      [0.075, 1],
-      [0.225, 1],
-      [0.3, 1]
-    ],
-    digRate: [
-      [0.01, 1],
-      [0.02783, 1],
-      [0.09, 1],
-      [0.2156, 1],
-      [0.6, 1]
-    ],
-    caveInRisk: [
-      [0, 1],
-      [8e-3, 1],
-      [0.05, 1],
-      [0.15, 1],
-      [0.2, 1]
-    ],
-    moistureGain: [
-      [0, 1],
-      [0.5, 1],
-      [1.5, 1],
-      [2, 1]
-    ],
-    hazardRate: [
-      [0, 1],
-      [1, 1],
-      [1.25, 0.5],
-      [3.75, 1],
-      [5, 1]
-    ],
-    predatorStrength: [
-      [0.2, 1],
-      [1, 1],
-      [1.15, 1],
-      [3.05, 1],
-      [4, 1]
-    ],
-    antAttack: [
-      [5e-3, 1],
-      [0.01257, 1],
-      [0.02, 1],
-      [0.07953, 1],
-      [0.2, 1]
-    ],
-    rivalGrowth: [
-      [0, 1],
-      [1, 1],
-      [3, 1],
-      [4, 1]
-    ],
-    rivalAggression: [
-      [0, 1],
-      [1, 1],
-      [3, 1],
-      [4, 1]
-    ],
-    rainFrequency: [
-      [0, 1],
-      [1, 1],
-      [3, 0.25],
-      [4, 0]
-    ],
-    winterSeverity: [
-      [0, 1],
-      [0.625, 0.75],
-      [1, 1],
-      [1.875, 0.75],
-      [2.5, 1]
-    ]
-  };
+  var SWEEP_RESULTS = { "foodEvap": [[2e-4, 1], [6325e-7, 1], [16e-4, 1], [6325e-6, 1], [0.02, 1]], "homeEvap": [[1e-4, 0.75], [3162e-7, 1], [8e-4, 1], [3162e-6, 1], [0.01, 1]], "trailDiffusion": [[0, 0.75], [0.03, 1], [0.05, 1], [0.15, 1], [0.2, 1]], "depositBase": [[0.1, 1], [0.2991, 1], [1.5, 1], [2.675, 1], [8, 1]], "depositDecay": [[40, 1], [106.4, 1], [260, 1], [752.1, 1], [2e3, 1]], "senseK": [[0.01, 1], [0.04162, 1], [0.15, 1], [0.7208, 1], [3, 1]], "antSpeed": [[0.2, 0.75], [0.5, 1], [0.7, 1], [1.1, 1], [1.4, 1]], "turnNoise": [[0.02, 1], [0.05886, 1], [0.24, 1], [0.5097, 1], [1.5, 1]], "senseAngle": [[0.2, 1], [0.475, 1], [0.62, 1], [1.025, 1], [1.3, 1]], "senseDist": [[1, 1], [2.75, 0.75], [5, 1], [6.25, 1], [8, 1]], "vectorWeight": [[0, 1], [0.25, 1], [0.35, 1], [0.75, 1], [1, 0.75]], "searchRadius": [[20, 1], [70, 1], [130, 1], [170, 1], [220, 1]], "loadCapacity": [[0.5, 1], [1.625, 1], [2, 1], [3.875, 1], [5, 1]], "qualityWeight": [[0, 1], [0.75, 1], [1.2, 1], [2.25, 1], [3, 1]], "resourceAbundance": [[0.1, 0.5], [0.2515, 1], [1, 1], [1.591, 1], [4, 1]], "tandemRate": [[0, 0.75], [0.25, 1], [0.75, 1], [1, 1]], "forageNightFactor": [[0, 1], [0.25, 1], [0.75, 1], [1, 1]], "metabolism": [[1e-4, 1], [35e-5, 1], [575e-6, 1], [1525e-6, 0.75], [2e-3, 1]], "starveRate": [[2e-4, 1], [5e-4, 1], [6325e-7, 1], [6325e-6, 1], [0.02, 1]], "spoilRate": [[0, 0.75], [3e-5, 1], [125e-6, 1], [375e-6, 1], [5e-4, 1]], "dormancyMetabolism": [[0.02, 1], [0.04865, 1], [0.14, 1], [0.2878, 1], [0.7, 1]], "eggRate": [[2, 1], [4.681, 1], [7, 1], [25.64, 1], [60, 1]], "plentyLaying": [[0, 1], [1, 1], [1.5, 1], [3, 1], [4, 1]], "broodSpeed": [[0.25, 1], [0.9375, 1], [1, 1], [2.313, 1], [3, 1]], "larvaFood": [[0.3, 1], [0.975, 1], [1.3, 1], [2.325, 1], [3, 0.75]], "workerLifespan": [[15, 1], [65, 1], [86.25, 1], [228.8, 1], [300, 1]], "queenLifespan": [[2, 1], [11.5, 1], [15, 1], [30.5, 1], [40, 1]], "soldierFraction": [[0, 1], [0.06, 1], [0.125, 1], [0.375, 1], [0.5, 0.75]], "thresholdNoise": [[0, 1], [0.25, 1], [0.28, 1], [0.75, 1], [1, 1]], "taskReinforce": [[0, 1], [35e-4, 1], [75e-4, 1], [0.0225, 1], [0.03, 1]], "taskPeriod": [[10, 1], [27.83, 1], [70, 1], [215.6, 1], [600, 1]], "forageDrive": [[0.2, 1], [1, 1], [1.15, 1], [3.05, 1], [4, 1]], "nurseDrive": [[0.2, 1], [1, 1], [1.15, 1], [3.05, 1], [4, 1]], "digDrive": [[0.1, 1], [0.2515, 1], [1, 1], [1.591, 1], [4, 1]], "guardDrive": [[0.1, 1], [0.2515, 1], [1, 1], [1.591, 1], [4, 1]], "diseaseTransmission": [[0, 1], [0.012, 1], [0.05, 1], [0.15, 1], [0.2, 1]], "diseaseProgress": [[1e-5, 1], [3761e-8, 1], [12e-5, 1], [5318e-7, 1], [2e-3, 1]], "groomEffect": [[0, 1], [0.05, 1], [0.075, 1], [0.225, 1], [0.3, 1]], "digRate": [[0.01, 1], [0.02783, 1], [0.09, 1], [0.2156, 1], [0.6, 1]], "caveInRisk": [[0, 1], [8e-3, 1], [0.05, 1], [0.15, 1], [0.2, 1]], "moistureGain": [[0, 1], [0.5, 1], [1.5, 1], [2, 1]], "hazardRate": [[0, 1], [1, 1], [1.25, 1], [3.75, 1], [5, 1]], "predatorStrength": [[0.2, 1], [1, 1], [1.15, 1], [3.05, 1], [4, 1]], "antAttack": [[5e-3, 1], [0.01257, 1], [0.02, 1], [0.07953, 1], [0.2, 1]], "rivalGrowth": [[0, 1], [1, 1], [3, 1], [4, 1]], "rivalAggression": [[0, 1], [1, 1], [3, 1], [4, 1]], "rainFrequency": [[0, 1], [1, 1], [3, 0.25], [4, 0.25]], "winterSeverity": [[0, 1], [0.625, 1], [1, 1], [1.875, 1], [2.5, 1]] };
 
   // src/data/worldOptions.js
   var WORLD_PRESETS = [
@@ -12396,6 +12142,12 @@
       "Remembers",
       A.memQ[i] > 0 ? `food at ${Math.round(A.memX[i])}, ${Math.round(A.memY[i])}` : "no food site"
     ]);
+    if (A.brush[i] !== BRUSH_NONE) {
+      rows.push([
+        "Your paint",
+        A.brush[i] === BRUSH_FOLLOWING ? "following it this trip" : "passed it by this trip"
+      ]);
+    }
     const past = [];
     const base = i * HISTORY_LEN;
     for (let k = 0; k < HISTORY_LEN; k++) {
@@ -12435,7 +12187,7 @@
       done: (app) => app.renderer.heatmap === "food"
     },
     {
-      text: "An experiment: pick Paint trail, and draw a line from the entrance across open ground. See how foragers react, then see how they lose interest if it leads to nothing.",
+      text: "An experiment: pick Paint trail, and draw a line from the entrance across open ground. Watch foragers take it. If it leads to nothing, Trust in your trails on the Colony tab falls, and fewer follow.",
       done: (app) => (app.world.stats.brushStrokes ?? 0) >= 3
     },
     {

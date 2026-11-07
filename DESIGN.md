@@ -72,7 +72,7 @@ Each chemical is a field: a double-buffered `Float32Array`, plus a chunk activit
 
 **Sensing and steering.** An ant samples a field at three points ahead (left, front, right). It chooses using the Deneubourg choice function: `P(i) = (k + c_i)^n / sum (k + c_j)^n`, with `n = 2`. Small `k` makes ants sensitive to weak trails. A little noise is always added, and this noise is what allows ants to find shortcuts and new sources. Ants have personal noise values, so some are loyal and some wander.
 
-**Path integration.** Real desert and garden ants keep a running vector to the nest. Returning ants blend the home gradient with a slightly noisy home vector and fall back on wall following when an obstacle blocks them (a small version of the Bug algorithm). When the trail and the vector disagree, the trail wins, since it encodes a route known to work.
+**Path integration.** Real desert and garden ants keep a running vector to the nest. Returning ants blend the home gradient with a slightly noisy home vector and fall back on wall following when an obstacle blocks them (a small version of the Bug algorithm). When the trail and the vector disagree, the trail wins, since it encodes a route known to work. The edge of the map is not an obstacle: an ant that meets it turns back like a reflection and lets go of any wall it was following. Treated as a wall, it surrounded home, so the Bug rule of letting go once closer to home than the point of contact never came true, and a homing ant could circle the map until it starved.
 
 **Lanes.** Following Couzin and Franks (2003): laden ants turn less and do not give way. Unladen ants try to avoid an oncoming laden ant. With no rule mentioning lanes, a busy trail splits with returning ants in the centre and outbound ants on the flanks.
 
@@ -152,6 +152,8 @@ The ledger uses Float64 for both sides and is checked by property tests. Food en
 
 Every tool is a command applied at tick start with full validation. No tool can place an ant, create stored food, or assign a task. See `src/player/commands.js`.
 
+**Painted trails.** Paint is a smell on the ground, and following it is each ant's own choice, made once per trip and then kept (`A.brush`). A forager setting out may be curious about paint near the door, in proportion to the colony's trust in paint. A lost ant, one with no site in mind, may take paint when its sensors first pick it up ahead. Either way it then keeps to the paint while the paint lasts, ahead of any older trail, and takes any food it smells on the way, as any forager would. An ant with a site in mind is not taken off its way by paint it crosses. Trust is a running share of the followers who came back with food, moving 5% for each, with a floor of 25%. Ants that never took the paint teach it nothing, so trust holds still while nothing is painted. Paint bends a follower's heading fully and a lost ant's by trust, and leaves ants on a real trail alone. Paint and repellent are drawn on the ground at all times, wherever ants could still follow them, and strokes not yet applied are drawn too, since a paused game applies none.
+
 **Designed species.** `designSpecies` clamps each chosen trait to its range and returns overrides. Every step above the standard raises a metabolism multiplier, and every step below lowers it, down to a floor. A colony stores only its overrides, and a save rebuilds the species from the table and those.
 
 **Parallel colonies.** The Charts tab can start an exact copy of the world, which then runs in step with no further input. Anything the player does is the only difference between the two, and the chart plots both.
@@ -166,7 +168,7 @@ Every tool is a command applied at tick start with full validation. No tool can 
 
 ## 9. Save format
 
-A save is `{magic, version, checksum, world}`, where typed arrays are stored as base64 with a type tag. Loading validates the magic, version, checksum and shape before anything is touched, and a corrupt save produces a clear error and leaves the current game running.
+A save is `{magic, version, checksum, world}`, where typed arrays are stored as base64 with a type tag. Loading validates the magic, version, checksum and shape before anything is touched, and a corrupt save produces a clear error and leaves the current game running. A save made before a per-ant array existed loads with that array in its starting state (`upgradeWorld`), so adding one does not break older saves.
 
 ## 10. Tunables
 

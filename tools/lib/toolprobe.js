@@ -6,7 +6,8 @@ import { runTicks, stepWorld } from '../../src/sim/step.js';
 import { createWorld } from '../../src/sim/world.js';
 
 const SEEDS = 6;
-const DAYS_3 = 1800;
+const DAY = 600;
+const DAYS_3 = 3 * DAY;
 const REPAINT_EVERY = 300;
 const median = (a) => [...a].sort((p, q) => p - q)[a.length >> 1];
 
@@ -39,6 +40,31 @@ function paintRun(seed, painted) {
     if (first < 0 && w.colonies[0].ledger.foraged > 0) first = t;
   }
   return { first: first < 0 ? DAYS_3 : first, got: w.colonies[0].ledger.foraged };
+}
+
+/**
+ * A colony that already uses a near pile, whose trail leaves the door the way the paint does. The
+ * paint goes on past it to a pile nobody has found. Returns loads taken from that far pile in a day.
+ */
+function pastKnownRun(seed, painted) {
+  const w = calm(seed, [
+    { kind: 'seed', x: 160, y: 128, amount: 9000 },
+    { kind: 'seed', x: 200, y: 172, amount: 9000 },
+  ]);
+  runTicks(w, 2 * DAY);
+  const far = w.resources.find((r) => r.x === 200);
+  const before = far.visits;
+  if (painted) {
+    const n = Math.ceil(Math.hypot(far.x - 128, far.y - 128) / 3);
+    for (let k = 1; k <= n; k++) {
+      const t = k / n;
+      const x = 128 + (far.x - 128) * t;
+      const y = 128 + (far.y - 128) * t;
+      issue(w, { type: 'paint', field: 'attract', x, y, r: 2, amount: 3 });
+    }
+  }
+  runTicks(w, DAY);
+  return far.visits - before;
 }
 
 function noGoRun(seed, painted) {
@@ -101,6 +127,7 @@ export function toolProbeReport() {
   lines.push(
     `| Painted trail to food 110 cells away: ticks until the first load | ${medianOf(plain, 'first')} | ${medianOf(brushed, 'first')} |`,
     `| The same: food home in 3 days | ${Math.round(medianOf(plain, 'got'))} | ${Math.round(medianOf(brushed, 'got'))} |`,
+    `| Painted trail past a pile the colony uses, to one it has not found: loads from that one in a day | ${median(seeds(150).map((s) => pastKnownRun(s, false)))} | ${median(seeds(150).map((s) => pastKnownRun(s, true)))} |`,
     `| No-go line across the route to food: food home in 3 days | ${Math.round(median(seeds(200).map((s) => noGoRun(s, false))))} | ${Math.round(median(seeds(200).map((s) => noGoRun(s, true))))} |`,
   );
   lines.push(

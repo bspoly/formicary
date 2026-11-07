@@ -2,6 +2,8 @@
 // The frame and buttons are built once. Only the text changes while it is open, because replacing
 // a button under the pointer several times a second makes clicks on it go missing.
 import {
+  BRUSH_FOLLOWING,
+  BRUSH_NONE,
   CASTE_NAMES,
   HISTORY_LEN,
   NUM_TASKS,
@@ -103,6 +105,12 @@ export function renderInspector(app) {
     'Remembers',
     A.memQ[i] > 0 ? `food at ${Math.round(A.memX[i])}, ${Math.round(A.memY[i])}` : 'no food site',
   ]);
+  if (A.brush[i] !== BRUSH_NONE) {
+    rows.push([
+      'Your paint',
+      A.brush[i] === BRUSH_FOLLOWING ? 'following it this trip' : 'passed it by this trip',
+    ]);
+  }
   const past = [];
   const base = i * HISTORY_LEN;
   for (let k = 0; k < HISTORY_LEN; k++) {

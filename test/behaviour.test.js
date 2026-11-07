@@ -183,10 +183,12 @@ test('winged young fly by themselves on a fair day, with nobody asking', () => {
   const colony = world.colonies[0];
   const p = nestCell(world);
   for (let k = 0; k < 6; k++) spawnAdult(world, colony, k % 2 ? GYNE : MALE, p.x, p.y, LAYER_NEST);
-  // Summer, warm and still.
+  // Summer, warm and still, on damp ground after rain. On dry ground the daily chance is lower, and
+  // a run of unlucky days could leave the test failing on nothing but luck.
   world.tick = 12 * DAY;
   world.weather.meanTemp = 24;
   world.weather.temp = 24;
+  world.weather.accum = 1;
   runTicks(world, 12 * DAY);
   const A = world.ants;
   let left = 0;
@@ -311,6 +313,33 @@ test('a badly wounded ant goes home, and rest heals it', () => {
   const hp = A.health[resting];
   runTicks(world, 40);
   assert.ok(A.health[resting] > hp, 'rest heals');
+});
+
+test('an ant that meets the map edge on its way home turns back and gets there', () => {
+  // Regression: it followed the edge like a wall, and each touch renewed its hold, so it never let
+  // go. This is the state one was found in, 145 cells out and running up the right-hand edge.
+  const world = calmWorld({ workers: 60 });
+  runTicks(world, DAY / 2);
+  const A = world.ants;
+  let ant = -1;
+  for (let i = 0; i < A.top; i++) {
+    if (A.alive[i] && A.state[i] === S_SEARCH && A.layer[i] === LAYER_SURFACE) ant = i;
+  }
+  assert.ok(ant >= 0);
+  A.x[ant] = world.surface.w - 0.5;
+  A.y[ant] = A.homeY[ant] + 68;
+  A.h[ant] = -1.5;
+  A.crop[ant] = 1;
+  A.wall[ant] = 23;
+  A.wallD[ant] = 129;
+  A.side[ant] = -1;
+  A.state[ant] = S_RETURN;
+  let home = false;
+  for (let t = 0; t < DAY / 2 && !home; t++) {
+    runTicks(world, 1);
+    home = A.layer[ant] !== LAYER_SURFACE;
+  }
+  assert.ok(home, `still out at ${A.x[ant].toFixed(0)},${A.y[ant].toFixed(0)}`);
 });
 
 test('wars end when their time is up', () => {

@@ -97,6 +97,17 @@ export function stepForward(world, i, speed, mask = BLOCK_SOLID | BLOCK_WATER, g
   const h = A.h[i];
   const nx = A.x[i] + cosOf(h) * speed;
   const ny = A.y[i] + sinOf(h) * speed;
+  const outX = nx < 0 || nx >= s.w;
+  const outY = ny < 0 || ny >= s.h;
+  if (outX || outY) {
+    // The edge of the map is not a wall to walk round. It encloses home, so a homing ant following
+    // it never comes closer than where it met it: each touch renews its hold, and it circles the
+    // map until it starves. It turns back instead, like a reflection, lets go of any wall it was
+    // following, and stays put for this tick.
+    A.h[i] = outX && outY ? h + Math.PI : outX ? Math.PI - h : -h;
+    A.wall[i] = 0;
+    return false;
+  }
   if (!isBlocked(s, nx, ny, mask)) {
     placeAnt(A, i, nx, ny);
     A.tripLen[i] += speed;

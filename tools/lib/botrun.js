@@ -1,7 +1,10 @@
 // Plays the game through the same commands a person uses, then reports how the colony did. A bot only
 // sees what a player can see, and it can never touch an ant. See tools/bot.js for what it is asked.
 import { scenarioById, scenarioOutcome } from '../../src/data/campaign.js';
+import { lineClear } from '../../src/ants/move.js';
 import {
+  BLOCK_SOLID,
+  BLOCK_WATER,
   CH_STORE,
   DAYS_PER_YEAR,
   T_DIG,
@@ -58,7 +61,10 @@ const GOLDEN_TURN = 2.4;
 const adultsOf = (c) => c.counts.workers + c.counts.soldiers;
 const foodOf = (c) => c.stores.dry + c.stores.wet;
 
-/** Lays a scented line to the best food within reach that nobody has been visiting. */
+/**
+ * Lays a scented line to the best food within reach that nobody has been visiting. A player can see
+ * rock and water, and would not paint ants a road through a pond, so the line must be clear.
+ */
 function paintToFood(world) {
   const colony = world.colonies[0];
   const home = colony.entrances[0];
@@ -68,6 +74,7 @@ function paintToFood(world) {
     if (r.amount <= 0 || world.tick - r.lastVisit < FRESH_SOURCE_TICKS) continue;
     const d = Math.hypot(r.x - home.x, r.y - home.y);
     if (d > PAINT_REACH) continue;
+    if (!lineClear(world.surface, home.x, home.y, r.x, r.y, BLOCK_SOLID | BLOCK_WATER)) continue;
     const score = (r.amount * r.quality) / (d + 20);
     if (score > bestScore) {
       bestScore = score;

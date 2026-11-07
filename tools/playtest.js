@@ -13,6 +13,8 @@ rmSync(OUT, { recursive: true, force: true });
 mkdirSync(OUT, { recursive: true });
 
 const FLICKER_CUT = 3;
+/** How much greener the ground must look under a fresh brush stroke, out of 255. */
+const BRUSH_VISIBLE = 12;
 const ANT_WAIT_TRIES = 40;
 const ANT_WAIT_TICKS = 150;
 const errors = [];
@@ -113,15 +115,30 @@ try {
   await shot(page, '05-heatmap-food');
   await page.selectOption('select[aria-label="Heatmap"]', 'none');
 
-  // Paint a trail.
+  // Paint a trail. It must show at once, even paused, or the brush looks like it did nothing.
   await page.click('[data-tool="attract"]');
   const box = { x: 500, y: 300 };
+  const greenAt = (p) =>
+    page.evaluate(({ x, y }) => {
+      const c = window.__formicary.renderer.canvas;
+      const rect = c.getBoundingClientRect();
+      const k = c.width / rect.width;
+      const px = Math.round((x - rect.left) * k);
+      const py = Math.round((y - rect.top) * k);
+      return c.getContext('2d').getImageData(px, py, 1, 1).data[1];
+    }, p);
+  const mid = { x: box.x + 9 * 14, y: box.y + 9 * 3 };
+  const greenBefore = await greenAt(mid);
   await page.mouse.move(box.x, box.y);
   await page.mouse.down();
   for (let k = 0; k < 18; k++) await page.mouse.move(box.x + k * 14, box.y + k * 3);
   await page.mouse.up();
   await wait(page, 300);
   await shot(page, '06-painted-trail');
+  const greenAfter = await greenAt(mid);
+  if (greenAfter - greenBefore < BRUSH_VISIBLE) {
+    errors.push(`a painted stroke did not show: green ${greenBefore} then ${greenAfter}`);
+  }
   const strokes = await page.evaluate(
     () =>
       window.__formicary.world.commands.length + (window.__formicary.world.stats.brushStrokes ?? 0),
@@ -145,18 +162,27 @@ try {
       const app = window.__formicary;
       const A = app.world.ants;
       const r = app.renderer;
+      const s = app.world.surface;
+      // Near the map's edge the camera stops short, and the ant would not be mid-screen.
+      const fits = (i) =>
+        A.alive[i] &&
+        A.layer[i] === 0 &&
+        A.colony[i] === 0 &&
+        A.x[i] > 45 &&
+        A.y[i] > 30 &&
+        A.x[i] < s.w - 45 &&
+        A.y[i] < s.h - 30;
+      // An ant following the paint, if there is one, so the inspector can be seen to say so.
+      let pick = -1;
       for (let i = 0; i < A.top; i++) {
-        // Near the map's edge the camera stops short, and the ant would not be mid-screen.
-        const s = app.world.surface;
-        const centred = A.x[i] > 45 && A.y[i] > 30 && A.x[i] < s.w - 45 && A.y[i] < s.h - 30;
-        if (A.alive[i] && A.layer[i] === 0 && A.colony[i] === 0 && centred) {
-          r.camS.x = A.x[i];
-          r.camS.y = A.y[i];
-          r.camS.z = 18;
-          return true;
-        }
+        if (fits(i) && (pick < 0 || A.brush[i] === 1)) pick = i;
+        if (pick >= 0 && A.brush[pick] === 1) break;
       }
-      return false;
+      if (pick < 0) return null;
+      r.camS.x = A.x[pick];
+      r.camS.y = A.y[pick];
+      r.camS.z = 18;
+      return { follower: A.brush[pick] === 1 };
     });
   let antScreen = await findAntOutside();
   for (let k = 0; k < ANT_WAIT_TRIES && !antScreen; k++) {
@@ -172,6 +198,19 @@ try {
     const visible = await page.isVisible('#inspector');
     if (!visible) errors.push('clicking an ant did not open the inspector');
     else {
+      // The click picks whichever ant is nearest, which may not be the one the camera went to.
+      const brush = await page.evaluate(() => {
+        const app = window.__formicary;
+        return app.world.ants.brush[app.renderer.selected];
+      });
+      const text = await page.textContent('#inspector');
+      console.log(`inspected an ant whose paint state is ${brush}`);
+      if (brush === 1 && !text.includes('following it this trip')) {
+        errors.push('the inspector did not say the ant was following the paint');
+      }
+      if (brush === 0 && text.includes('Your paint')) {
+        errors.push('the inspector spoke of paint for an ant that never met it');
+      }
       await page.click('#inspector button:has-text("Follow")', { timeout: 3000 });
       await advance(page, 30);
       await wait(page, 300);

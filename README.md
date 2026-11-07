@@ -28,7 +28,7 @@ Everything you do is a suggestion. The colony decides how far to follow it.
 
 | Tool | What it does |
 | --- | --- |
-| Paint trail, repellent, no-go zone, scent marker | Changes the smell of the ground. Ants follow paint out of curiosity, and stop trusting it if it leads nowhere. |
+| Paint trail, repellent, no-go zone, scent marker | Changes the smell of the ground. Ants decide once per trip whether to follow paint, then keep to it. The colony trusts paint as far as it has led its followers to food, and stops trusting it if it leads nowhere. Paint is best for leading the colony somewhere new. It shows on the ground as a pale green wash, and repellent as violet, both fading as the scent does. |
 | Colony tab sliders | Changes how urgent a job feels. Ants still choose for themselves, so the colony drifts, it does not jump. |
 | Mark a chamber, tunnel, shaft or entrance (nest view) | Diggers come when they can spare the effort. |
 | Place food, barrier, bridge | Changes the world. Ants still have to find the food and work out the way round. |

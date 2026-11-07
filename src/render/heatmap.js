@@ -1,6 +1,10 @@
 // Heatmaps and the subtle always-on overlays: scent, water, mound. They are small images, drawn
 // scaled up with smoothing, which is much cheaper than drawing cells.
 
+/** The player's own marks: attractant, and repellent or no-go. */
+export const PAINT_COLOUR = [140, 255, 200];
+export const REPEL_COLOUR = [190, 120, 255];
+
 export const HEATMAPS = {
   none: { label: 'Off' },
   food: {
@@ -30,7 +34,7 @@ export const HEATMAPS = {
     read: (w) => w.colonies[0].fields.identity.a,
     max: 6,
   },
-  brush: { label: 'Your brush', ramp: [140, 255, 200], read: (w) => w.fields.attract.a, max: 12 },
+  brush: { label: 'Your brush', ramp: PAINT_COLOUR, read: (w) => w.fields.attract.a, max: 12 },
   traffic: { label: 'Ant traffic', ramp: [255, 245, 170], traffic: true, max: 6 },
   foodmap: { label: 'Food on the ground', ramp: [120, 220, 80], foodmap: true, max: 40 },
   height: {
@@ -80,6 +84,11 @@ export const NEST_HEATMAPS = {
 };
 
 const TRAIL_MAX_ALPHA = 105;
+/** The player's paint shows wherever ants could still follow it (see PAINT_FOLLOW_MIN). */
+const BRUSH_SHOWN_FROM = 0.2;
+const BRUSH_BASE_ALPHA = 18;
+const BRUSH_ALPHA_PER_UNIT = 14;
+const BRUSH_MAX_ALPHA = 120;
 
 export function makeOverlay(w, h) {
   const canvas = document.createElement('canvas');
@@ -139,11 +148,24 @@ export function paintSurfaceHeatmap(overlay, world, name) {
   overlay.ctx.putImageData(overlay.img, 0, 0);
 }
 
-/** Water, mounds and a whisper of food trail, always shown. */
+function brushPixel(px, j, colour, v) {
+  px[j] = colour[0];
+  px[j + 1] = colour[1];
+  px[j + 2] = colour[2];
+  const a = BRUSH_BASE_ALPHA + v * BRUSH_ALPHA_PER_UNIT;
+  px[j + 3] = a > BRUSH_MAX_ALPHA ? BRUSH_MAX_ALPHA : a;
+}
+
+/**
+ * Water, mounds, the player's paint and a whisper of food trail, always shown. Paint is shown
+ * without a heatmap because a stroke that leaves no mark looks like a tool that did nothing.
+ */
 export function paintGroundOverlay(overlay, world) {
   const px = overlay.img.data;
   const s = world.surface;
   const food = world.colonies[0].fields.food.a;
+  const paint = world.fields.attract.a;
+  const repel = world.fields.repel.a;
   const n = s.w * s.h;
   for (let i = 0; i < n; i++) {
     const j = i * 4;
@@ -159,6 +181,10 @@ export function paintGroundOverlay(overlay, world) {
       px[j + 1] = 70;
       px[j + 2] = 44;
       px[j + 3] = Math.min(230, 70 + m * 18);
+    } else if (repel[i] > BRUSH_SHOWN_FROM) {
+      brushPixel(px, j, REPEL_COLOUR, repel[i]);
+    } else if (paint[i] > BRUSH_SHOWN_FROM) {
+      brushPixel(px, j, PAINT_COLOUR, paint[i]);
     } else {
       const f = food[i];
       if (f > 0.15) {

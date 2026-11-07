@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fc from 'fast-check';
-import { cloneWorld, deserialiseWorld, serialiseWorld } from '../src/save/save.js';
+import { cloneWorld, deserialiseWorld, serialiseWorld, upgradeWorld } from '../src/save/save.js';
 import { hashWorld } from '../src/save/hash.js';
 import { createWorld } from '../src/sim/world.js';
 import { runTicks } from '../src/sim/step.js';
@@ -53,6 +53,33 @@ test('a loaded world continues exactly, wherever the save happens to fall', () =
     runTicks(b, 300);
     assert.equal(hashWorld(stripSpecies(b)), hashWorld(stripSpecies(a)), `seed ${seed} at ${at}`);
   }
+});
+
+test('a save taken while ants follow paint continues exactly', () => {
+  const a = busy();
+  const door = a.colonies[0].entrances[0];
+  for (let k = 1; k <= 20; k++) {
+    issue(a, { type: 'paint', field: 'attract', x: door.x + k * 3, y: door.y, r: 2, amount: 3 });
+  }
+  runTicks(a, 400);
+  assert.ok(
+    a.ants.brush.some((v) => v > 0),
+    'some ants have made up their minds about the paint',
+  );
+  const b = deserialiseWorld(serialiseWorld(a));
+  runTicks(a, 400);
+  runTicks(b, 400);
+  assert.equal(hashWorld(stripSpecies(b)), hashWorld(stripSpecies(a)));
+});
+
+test('a save from before an ant array existed loads with that array in its starting state', () => {
+  const w = deserialiseWorld(serialiseWorld(busy()));
+  delete w.ants.brush;
+  upgradeWorld(w);
+  assert.ok(w.ants.brush instanceof Uint8Array);
+  assert.equal(w.ants.brush.length, w.ants.capacity);
+  assert.ok(w.ants.brush.every((v) => v === 0));
+  runTicks(w, 200);
 });
 
 test('saves are compact, because empty chemistry is mostly zeros', () => {

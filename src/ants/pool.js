@@ -38,6 +38,8 @@ export function createAntPool(capacity = MAX_ANTS) {
     memY: new Float32Array(n),
     memQ: new Float32Array(n),
     memV: new Float32Array(n),
+    // What this trip makes of the player's paint: one of the BRUSH_ codes in data/constants.js.
+    brush: new Uint8Array(n),
     homeX: new Float32Array(n),
     homeY: new Float32Array(n),
     steps: new Float32Array(n),
@@ -72,6 +74,7 @@ export function allocAnt(ants) {
   ants.loadType[i] = 0;
   ants.loadQ[i] = 0;
   ants.memQ[i] = 0;
+  ants.brush[i] = 0;
   ants.infection[i] = 0;
   ants.steps[i] = 0;
   ants.tripLen[i] = 0;
