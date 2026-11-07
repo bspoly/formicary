@@ -11,7 +11,6 @@ import {
   EGG,
   LARVA,
   PUPA,
-  TICKS_PER_DAY,
   TR_BARRIER,
 } from '../data/constants.js';
 import { daylight } from '../sim/time.js';
@@ -102,7 +101,7 @@ export function resizeRenderer(r, width, height, dpr) {
   r.height = r.canvas.height;
 }
 
-export function clampCamera(r, world) {
+function clampCamera(r, world) {
   const s = world.surface;
   const cs = r.camS;
   const minS = Math.max(r.width / s.w, r.height / s.h);
@@ -684,5 +683,3 @@ export function renderFrame(r, world) {
   if (r.view === 'surface') renderSurface(r, world);
   else renderNest(r, world);
 }
-
-export const FRAME_DAY_TICKS = TICKS_PER_DAY;

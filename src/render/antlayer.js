@@ -29,7 +29,7 @@ function ensureBuckets(n, colonies) {
 }
 
 /** Colour of a colony's ants. A pale ant needs the sun on it to be seen, so it stays dark enough. */
-export function colonyColour(world, id) {
+function colonyColour(world, id) {
   const colony = world.colonies[id];
   return colony ? (SPECIES[colony.speciesId]?.colour ?? '#2a1a12') : '#2a1a12';
 }
@@ -177,5 +177,3 @@ export function drawAntLayer(ctx, world, layer, view, tick, selected) {
   }
   return visible;
 }
-
-export const LOD_LABEL = { dot: LOD_DOT, body: LOD_BODY };

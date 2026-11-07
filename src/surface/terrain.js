@@ -18,8 +18,8 @@ import { setTerrain } from './surface.js';
 const GRASS_LEVEL = 0.53;
 const LITTER_LEVEL = 0.6;
 const BARE_LEVEL = 0.4;
-/** Foundresses avoid hollows. This is above where water stands after anything but a great flood. */
-const NEST_MIN_ELEVATION = 0.47;
+/** Foundresses avoid hollows. Only a long wet spell reaches this high, and then the nest floods. */
+const NEST_MIN_ELEVATION = 0.44;
 const TWIGS_MIN = 18;
 const TWIGS_EXTRA = 14;
 const TWIG_LENGTH_MIN = 5;

@@ -5,7 +5,7 @@ export const dayOf = (tick) => Math.floor(tick / TICKS_PER_DAY);
 export const yearOf = (tick) => Math.floor(dayOf(tick) / DAYS_PER_YEAR);
 export const seasonOf = (tick) => Math.floor(dayOf(tick) / DAYS_PER_SEASON) % 4;
 export const seasonName = (tick) => SEASON_NAMES[seasonOf(tick)];
-export const dayOfSeason = (tick) => dayOf(tick) % DAYS_PER_SEASON;
+const dayOfSeason = (tick) => dayOf(tick) % DAYS_PER_SEASON;
 export const dayFraction = (tick) => (tick % TICKS_PER_DAY) / TICKS_PER_DAY;
 export const yearFraction = (tick) =>
   (tick % (TICKS_PER_DAY * DAYS_PER_YEAR)) / (TICKS_PER_DAY * DAYS_PER_YEAR);

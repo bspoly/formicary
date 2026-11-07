@@ -30,7 +30,6 @@ const MAX_STEPS_BEHIND = 2;
 const HUD_PERIOD_MS = 200;
 const PANEL_PERIOD_MS = 700;
 const AUTOSAVE_MS = 120000;
-export const SPEEDS = [1, 2, 4, 8, 16, 32, 64];
 
 export function startApp() {
   const canvas = byId('game');

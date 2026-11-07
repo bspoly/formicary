@@ -7,7 +7,7 @@ export function createRng(seed) {
   return r;
 }
 
-export function nextU32(r) {
+function nextU32(r) {
   const s = r.s;
   const a = s[0];
   const b = s[1];

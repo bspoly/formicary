@@ -64,7 +64,7 @@ import { chooseDeparture, reportSite } from './recruitment.js';
 
 const NEST_SPEED = 1;
 const LOADED_SPEED = 0.8;
-const REST_TICKS = 70;
+const TASK_PERIOD_REFERENCE = 70;
 const NURSE_SHIFT = 140;
 const NURSE_PERIOD = 10;
 const NURSE_SAMPLES = 8;
@@ -195,18 +195,24 @@ function climbOrWander(world, i, nest, scent) {
 }
 
 /** After finishing something: consider the colony's needs, then start whatever that is. */
-export function nextJob(world, i) {
+function nextJob(world, i) {
   reconsiderTask(world, i);
   startTask(world, i);
 }
 
-function rest(world, i, ticks = REST_TICKS) {
+/**
+ * How long an ant stays with something before it reconsiders. Shifts scale with the same tunable,
+ * since a colony that rethinks often does so in everything it does.
+ */
+const shift = (world, base) => (base * world.params.taskPeriod) / TASK_PERIOD_REFERENCE;
+
+function rest(world, i, ticks = world.params.taskPeriod) {
   const A = world.ants;
   A.state[i] = S_REST;
   A.timer[i] = ticks;
 }
 
-export function startTask(world, i) {
+function startTask(world, i) {
   const A = world.ants;
   const colony = world.colonies[A.colony[i]];
   const nest = colony.nest;
@@ -217,7 +223,7 @@ export function startTask(world, i) {
   switch (A.task[i]) {
     case T_NURSE:
       startWalk(world, i, CH_NURSERY, S_NURSE);
-      A.timer[i] = NURSE_SHIFT;
+      A.timer[i] = shift(world, NURSE_SHIFT);
       return;
     case T_DIG:
       // The player's marks are scent on the ground: a digger acts on them ahead of other work.
@@ -231,7 +237,7 @@ export function startTask(world, i) {
         return;
       }
       startWalk(world, i, NAV_FRONTIER, S_DIG);
-      A.timer[i] = DIG_SHIFT;
+      A.timer[i] = shift(world, DIG_SHIFT);
       return;
     case T_FORAGE:
     case T_SCOUT:
@@ -270,7 +276,7 @@ export function startTask(world, i) {
       return;
     case T_FARM:
       startWalk(world, i, CH_FUNGUS, S_FARM);
-      A.timer[i] = FARM_SHIFT;
+      A.timer[i] = shift(world, FARM_SHIFT);
       return;
     default:
       rest(world, i);

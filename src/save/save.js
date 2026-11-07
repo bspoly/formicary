@@ -252,11 +252,6 @@ export function cloneWorld(world) {
   return deserialiseWorld(serialiseWorld(world));
 }
 
-export function saveMeta(text) {
-  const outer = JSON.parse(text);
-  return outer.meta;
-}
-
 // Browser storage, IndexedDB because saves are larger than localStorage allows.
 const DB_NAME = 'formicary';
 const STORE = 'saves';

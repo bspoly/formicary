@@ -180,7 +180,7 @@ export const TUNABLES = [
   {
     key: 'eggRate',
     def: 7,
-    min: 0.5,
+    min: 2,
     max: 60,
     group: 'lifecycle',
     effect: 'Eggs per day from a mature well-fed queen.',
@@ -197,7 +197,7 @@ export const TUNABLES = [
     key: 'larvaFood',
     def: 1.3,
     min: 0.3,
-    max: 5,
+    max: 3,
     group: 'lifecycle',
     effect: 'Food a larva needs to pupate. High: growth is expensive.',
   },
@@ -245,11 +245,12 @@ export const TUNABLES = [
   },
   {
     key: 'taskPeriod',
-    def: 90,
+    def: 70,
     min: 10,
     max: 600,
     group: 'tasks',
-    effect: 'Ticks between task reconsiderations. High: a slow to adapt colony.',
+    effect:
+      'Ticks of rest between jobs, and the scale of every shift. High: a slow to adapt colony.',
   },
   {
     key: 'forageDrive',

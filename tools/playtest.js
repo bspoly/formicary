@@ -1,4 +1,4 @@
-/* global window, document */
+/* global window, document, Event */
 // npm run playtest: drives the real game in Chromium and photographs every major screen.
 // It fails if the browser console reports any error at all. Browsers live in node_modules.
 process.env.PLAYWRIGHT_BROWSERS_PATH = '0';
@@ -337,6 +337,36 @@ try {
   await wait(page, 500);
   await shot(page, '19-tablet');
   await page.setViewportSize({ width: 1366, height: 800 });
+
+  // Punishing the window: very small, very wide, resized repeatedly, and hidden then shown.
+  for (const [width, height] of [
+    [320, 240],
+    [2000, 300],
+    [500, 1400],
+    [1366, 800],
+  ]) {
+    await page.setViewportSize({ width, height });
+    await wait(page, 120);
+  }
+  await shot(page, '19b-after-resizing');
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await wait(page, 500);
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
+    document.dispatchEvent(new Event('visibilitychange'));
+    window.__formicary.paused = false;
+    window.__formicary.speed = 64;
+  });
+  await wait(page, 1500);
+  await page.evaluate(() => {
+    window.__formicary.paused = true;
+    window.__formicary.speed = 1;
+  });
+  const after = await page.evaluate(() => window.__formicary.lastError ?? null);
+  if (after) errors.push(`error after backgrounding: ${after}`);
 
   // Campaign.
   await page.click('button:has-text("Menu")');

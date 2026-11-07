@@ -380,7 +380,7 @@ export function stepReturn(world, i) {
 }
 
 /** Reaching the door. Rival colonies and benchmark arenas have an abstract home. */
-export function arriveHome(world, i) {
+function arriveHome(world, i) {
   const A = world.ants;
   const colony = world.colonies[A.colony[i]];
   if (colony.brushTrust !== undefined && A.load[i] <= 0) {

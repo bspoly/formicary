@@ -17,16 +17,8 @@ import {
   S_FIGHT,
   S_FLEE,
   S_NURSE,
-  S_NUPTIAL,
-  S_RAID,
   S_REST,
   SOLDIER,
-  T_DIG,
-  T_FORAGE,
-  T_GUARD,
-  T_NURSE,
-  T_SCOUT,
-  T_UNDERTAKE,
 } from '../data/constants.js';
 
 const LOAD_COLOURS = {
@@ -42,23 +34,6 @@ const LOAD_COLOURS = {
 const CONTACT_SHOW_TICKS = 16;
 export const LOD_DOT = 1.8;
 export const LOD_BODY = 5;
-
-/** Colour of a task, used for flowing dots when zoomed out, so that traffic is readable. */
-export function taskDotColour(A, i, base) {
-  if (A.load[i] > 0) return LOAD_COLOURS[A.loadType[i]] ?? '#e7cc5a';
-  const state = A.state[i];
-  if (state === S_FIGHT || state === S_RAID) return '#e0523a';
-  return base;
-}
-
-export const TASK_COLOURS = {
-  [T_NURSE]: '#e8c7a0',
-  [T_DIG]: '#a07a4d',
-  [T_FORAGE]: '#2a1a12',
-  [T_GUARD]: '#8e2c1d',
-  [T_UNDERTAKE]: '#4a4a55',
-  [T_SCOUT]: '#3e5c3a',
-};
 
 /** Draws a full-detail ant at the current transform origin, facing +x. Units are pixels per cell. */
 function detailAnt(ctx, A, i, scale, base, tick) {
@@ -242,5 +217,3 @@ export function drawAnt(ctx, A, i, px, py, zoom, base, tick) {
     ctx.restore();
   }
 }
-
-export const NUPTIAL_STATE = S_NUPTIAL;

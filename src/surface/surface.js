@@ -1,5 +1,5 @@
 // The surface grids. Terrain generation is in terrain.js, this file holds shapes and helpers.
-import { BLOCK_SOLID, TERRAIN_PERSIST, TERRAIN_SPEED, TR_BARRIER } from '../data/constants.js';
+import { BLOCK_SOLID, TERRAIN_PERSIST, TERRAIN_SPEED } from '../data/constants.js';
 
 export function createSurface(w, h) {
   const n = w * h;
@@ -28,8 +28,6 @@ export function setTerrain(surface, i, type) {
   if (TERRAIN_SPEED[type] === 0) surface.block[i] |= BLOCK_SOLID;
   else surface.block[i] &= ~BLOCK_SOLID;
 }
-
-export const isBarrier = (surface, i) => surface.terrain[i] === TR_BARRIER;
 
 /** The nearest cell to (x, y), searching outward, for which `ok(index)` holds. */
 export function nearestCell(surface, x, y, ok, maxRadius = 40) {

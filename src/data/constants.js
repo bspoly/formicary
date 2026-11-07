@@ -171,7 +171,6 @@ export const D_FLIGHT = 11;
 export const EGG = 0;
 export const LARVA = 1;
 export const PUPA = 2;
-export const STAGE_NAMES = ['egg', 'larva', 'pupa'];
 
 // Surface terrain
 export const TR_DIRT = 0;
@@ -185,19 +184,6 @@ export const TR_LOG = 7;
 export const TR_WALL = 8;
 export const TR_BARRIER = 9;
 export const TR_TWIG = 10;
-export const TERRAIN_NAMES = [
-  'dirt',
-  'grass',
-  'leaf litter',
-  'bare ground',
-  'path',
-  'flower bed',
-  'stone',
-  'fallen log',
-  'garden wall',
-  'barrier',
-  'twig',
-];
 /** Movement speed multiplier by terrain. */
 export const TERRAIN_SPEED = [1, 0.75, 0.65, 1.05, 1.15, 0.7, 0, 0, 0, 0, 0];
 /** How well each terrain holds scent. Multiplies evaporation by its inverse. */
@@ -214,7 +200,6 @@ export const SOIL_LOAM = 2;
 export const SOIL_CLAY = 3;
 export const SOIL_STONE = 4;
 export const SOIL_WET = 5;
-export const SOIL_NAMES = ['air', 'topsoil', 'loam', 'clay', 'stone', 'waterlogged clay'];
 /** Work needed per cell. Stone is effectively undiggable. */
 export const SOIL_HARDNESS = [0, 1, 1.5, 3, 1000, 5];
 /** Structural strength: holds up the roof above a void. */
@@ -249,8 +234,6 @@ export const NAV_FRONTIER = 10;
 export const NAV_CORPSE = 11;
 export const NUM_NAV = 12;
 
-// Directions for 4-connected and 8-connected grids.
+// Directions on a 4-connected grid.
 export const DX4 = [1, -1, 0, 0];
 export const DY4 = [0, 0, 1, -1];
-export const DX8 = [1, -1, 0, 0, 1, 1, -1, -1];
-export const DY8 = [0, 0, 1, -1, 1, -1, 1, -1];

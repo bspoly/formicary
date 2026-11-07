@@ -265,7 +265,7 @@ function planRepair(world, nest, c, filled) {
 }
 
 /** A chamber is gone: fill it, and kill anything left inside. */
-export function collapseChamber(world, colony, c) {
+function collapseChamber(world, colony, c) {
   const nest = colony.nest;
   c.state = 'collapsed';
   const air = c.cells.filter((cell) => nest.soil[cell] === SOIL_AIR);

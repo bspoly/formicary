@@ -32,10 +32,13 @@ const MIN_RESERVE_DAYS = [3, 5, 30, 99];
 const MIN_RAID_WORKERS = 60;
 const RAID_DAILY_CHANCE = 0.035;
 const RAID_DAYS = 1.5;
-const RAID_PARTY_BASE = 8;
+const RAID_PARTY_BASE = 4;
+const RAID_PARTY_PER_DEFENDER = 0.2;
 const RAID_PARTY_SHARE = 0.12;
 const RAID_PARTY_MAX = 60;
-const RAID_FIRST_DAY = 100;
+const RAID_FIRST_DAY = 75;
+/** Even peaceable species raid now and then, when they have grown strong enough. */
+const RAID_BASE_INCLINATION = 0.15;
 /** A rival's ceiling rises as the world ages, so that a young colony has time to establish. */
 const RIVAL_GROWTH_DAYS = 160;
 const HOME_HEAL_PER_DAY = 0.05;
@@ -139,6 +142,19 @@ function chooseRaidTarget(world, colony) {
   return best;
 }
 
+/**
+ * A raid is sized to the job: what the colony can spare, and no more than the target calls for. A
+ * real raiding column grows as scouts recruit against a large nest, and a small nest draws few.
+ */
+function raidPartySize(adults, target) {
+  const defenders = target.counts.workers + target.counts.soldiers;
+  return Math.min(
+    RAID_PARTY_MAX,
+    RAID_PARTY_BASE + adults * RAID_PARTY_SHARE,
+    RAID_PARTY_BASE + defenders * RAID_PARTY_PER_DEFENDER,
+  );
+}
+
 function dailyDecisions(world, colony) {
   const p = world.params;
   const c = colony.counts;
@@ -155,7 +171,8 @@ function dailyDecisions(world, colony) {
     });
     colony.raid = null;
   }
-  const raidChance = colony.species.raidBias * RAID_DAILY_CHANCE * p.rivalAggression;
+  const raidChance =
+    (colony.species.raidBias + RAID_BASE_INCLINATION) * RAID_DAILY_CHANCE * p.rivalAggression;
   if (
     !colony.raid &&
     warm &&
@@ -168,7 +185,7 @@ function dailyDecisions(world, colony) {
       colony.raid = {
         target: target.id,
         until: world.tick + RAID_DAYS * TICKS_PER_DAY,
-        slots: Math.min(RAID_PARTY_MAX, RAID_PARTY_BASE + adults * RAID_PARTY_SHARE),
+        slots: raidPartySize(adults, target),
       };
       world.chronicleEvents.push({
         type: 'raidStarted',

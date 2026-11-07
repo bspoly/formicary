@@ -3111,7 +3111,7 @@
   // src/ants/nestAnt.js
   var NEST_SPEED = 1;
   var LOADED_SPEED = 0.8;
-  var REST_TICKS = 70;
+  var TASK_PERIOD_REFERENCE = 70;
   var NURSE_SHIFT = 140;
   var NURSE_PERIOD = 10;
   var NURSE_SAMPLES = 8;
@@ -3227,7 +3227,8 @@
     reconsiderTask(world, i);
     startTask(world, i);
   }
-  function rest(world, i, ticks = REST_TICKS) {
+  var shift = (world, base) => base * world.params.taskPeriod / TASK_PERIOD_REFERENCE;
+  function rest(world, i, ticks = world.params.taskPeriod) {
     const A = world.ants;
     A.state[i] = S_REST;
     A.timer[i] = ticks;
@@ -3243,7 +3244,7 @@
     switch (A.task[i]) {
       case T_NURSE:
         startWalk(world, i, CH_NURSERY, S_NURSE);
-        A.timer[i] = NURSE_SHIFT;
+        A.timer[i] = shift(world, NURSE_SHIFT);
         return;
       case T_DIG:
         if (nest.marks.length) proposeSite(world, colony);
@@ -3256,7 +3257,7 @@
           return;
         }
         startWalk(world, i, NAV_FRONTIER, S_DIG);
-        A.timer[i] = DIG_SHIFT;
+        A.timer[i] = shift(world, DIG_SHIFT);
         return;
       case T_FORAGE:
       case T_SCOUT:
@@ -3294,7 +3295,7 @@
         return;
       case T_FARM:
         startWalk(world, i, CH_FUNGUS, S_FARM);
-        A.timer[i] = FARM_SHIFT;
+        A.timer[i] = shift(world, FARM_SHIFT);
         return;
       default:
         rest(world, i);
@@ -4287,7 +4288,7 @@
   var GRASS_LEVEL = 0.53;
   var LITTER_LEVEL = 0.6;
   var BARE_LEVEL = 0.4;
-  var NEST_MIN_ELEVATION = 0.47;
+  var NEST_MIN_ELEVATION = 0.44;
   var TWIGS_MIN = 18;
   var TWIGS_EXTRA = 14;
   var TWIG_LENGTH_MIN = 5;
@@ -4429,10 +4430,12 @@
   var MIN_RAID_WORKERS = 60;
   var RAID_DAILY_CHANCE = 0.035;
   var RAID_DAYS = 1.5;
-  var RAID_PARTY_BASE = 8;
+  var RAID_PARTY_BASE = 4;
+  var RAID_PARTY_PER_DEFENDER = 0.2;
   var RAID_PARTY_SHARE = 0.12;
   var RAID_PARTY_MAX = 60;
-  var RAID_FIRST_DAY = 100;
+  var RAID_FIRST_DAY = 75;
+  var RAID_BASE_INCLINATION = 0.15;
   var RIVAL_GROWTH_DAYS = 160;
   var HOME_HEAL_PER_DAY = 0.05;
   var MIN_RIVAL_DISTANCE = 75;
@@ -4521,6 +4524,14 @@
     }
     return best;
   }
+  function raidPartySize(adults2, target) {
+    const defenders = target.counts.workers + target.counts.soldiers;
+    return Math.min(
+      RAID_PARTY_MAX,
+      RAID_PARTY_BASE + adults2 * RAID_PARTY_SHARE,
+      RAID_PARTY_BASE + defenders * RAID_PARTY_PER_DEFENDER
+    );
+  }
   function dailyDecisions(world, colony) {
     const p = world.params;
     const c = colony.counts;
@@ -4537,14 +4548,14 @@
       });
       colony.raid = null;
     }
-    const raidChance = colony.species.raidBias * RAID_DAILY_CHANCE * p.rivalAggression;
+    const raidChance = (colony.species.raidBias + RAID_BASE_INCLINATION) * RAID_DAILY_CHANCE * p.rivalAggression;
     if (!colony.raid && warm && day >= RAID_FIRST_DAY && adults2 > MIN_RAID_WORKERS && chance(world.rng, raidChance)) {
       const target = chooseRaidTarget(world, colony);
       if (target) {
         colony.raid = {
           target: target.id,
           until: world.tick + RAID_DAYS * TICKS_PER_DAY,
-          slots: Math.min(RAID_PARTY_MAX, RAID_PARTY_BASE + adults2 * RAID_PARTY_SHARE)
+          slots: raidPartySize(adults2, target)
         };
         world.chronicleEvents.push({
           type: "raidStarted",
@@ -4810,7 +4821,7 @@
     {
       key: "eggRate",
       def: 7,
-      min: 0.5,
+      min: 2,
       max: 60,
       group: "lifecycle",
       effect: "Eggs per day from a mature well-fed queen."
@@ -4827,7 +4838,7 @@
       key: "larvaFood",
       def: 1.3,
       min: 0.3,
-      max: 5,
+      max: 3,
       group: "lifecycle",
       effect: "Food a larva needs to pupate. High: growth is expensive."
     },
@@ -4874,11 +4885,11 @@
     },
     {
       key: "taskPeriod",
-      def: 90,
+      def: 70,
       min: 10,
       max: 600,
       group: "tasks",
-      effect: "Ticks between task reconsiderations. High: a slow to adapt colony."
+      effect: "Ticks of rest between jobs, and the scale of every shift. High: a slow to adapt colony."
     },
     {
       key: "forageDrive",
@@ -7180,12 +7191,12 @@
     const tick = world.tick;
     const lifecycle = world.flags.lifecycle;
     const surfaceScale = metabolicScale(world.weather.temp);
+    const nestScale = metabolicScale(world.colonies[0].nestTemp ?? 16);
     const multiColony = world.colonies.length > 1;
     for (let i = 0; i < A.top; i++) {
       if (!A.alive[i]) continue;
       const colony = world.colonies[A.colony[i]];
       if (lifecycle) {
-        const nestScale = colony.nest ? metabolicScale(colony.nestTemp ?? 16) : 1;
         if (!upkeep(world, i, colony, nestScale, surfaceScale)) continue;
       }
       const layer = A.layer[i];
@@ -8049,14 +8060,6 @@
   var CONTACT_SHOW_TICKS = 16;
   var LOD_DOT = 1.8;
   var LOD_BODY = 5;
-  var TASK_COLOURS = {
-    [T_NURSE]: "#e8c7a0",
-    [T_DIG]: "#a07a4d",
-    [T_FORAGE]: "#2a1a12",
-    [T_GUARD]: "#8e2c1d",
-    [T_UNDERTAKE]: "#4a4a55",
-    [T_SCOUT]: "#3e5c3a"
-  };
   function detailAnt(ctx, A, i, scale, base, tick) {
     const size = A.size[i];
     const s = scale * 0.32 * size;

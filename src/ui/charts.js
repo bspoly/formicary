@@ -21,7 +21,7 @@ function line(ctx, values, w, h, max, colour, dash) {
   ctx.setLineDash([]);
 }
 
-export function drawLines(canvas, series) {
+function drawLines(canvas, series) {
   const dpr = window.devicePixelRatio || 1;
   const w = canvas.clientWidth * dpr || 300;
   const h = canvas.clientHeight * dpr || 118;
@@ -70,7 +70,7 @@ const DEATH_COLOURS = [
   '#c9a0dc',
 ];
 
-export const CHARTS = [
+const CHARTS = [
   {
     title: 'Population by caste',
     series: (rows) => [

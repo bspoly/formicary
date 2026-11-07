@@ -55,6 +55,8 @@ Keep to this layout. If you need a new top-level folder, record why in DECISIONS
 - `npm run chronicle` scores the variety of generated diary text and prints samples.
 - `npm run playtest` runs the Playwright browser playtest and writes screenshots to /playtest-out.
 - `npm start` serves the game locally.
+- `npm run bench` measures sim and render performance. `--render` adds real frames in Chromium, `--write` updates PERFORMANCE.md.
+- `npm run longrun` runs colonies for 50 in-game years, checking invariants and memory (slow).
 
 If a command does not exist yet, create it and add it to this list.
 

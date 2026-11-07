@@ -213,12 +213,13 @@ export function stepAnts(world) {
   const tick = world.tick;
   const lifecycle = world.flags.lifecycle;
   const surfaceScale = metabolicScale(world.weather.temp);
+  // Only the player's colony has a nest, so this needs working out once a tick and no more.
+  const nestScale = metabolicScale(world.colonies[0].nestTemp ?? 16);
   const multiColony = world.colonies.length > 1;
   for (let i = 0; i < A.top; i++) {
     if (!A.alive[i]) continue;
     const colony = world.colonies[A.colony[i]];
     if (lifecycle) {
-      const nestScale = colony.nest ? metabolicScale(colony.nestTemp ?? 16) : 1;
       if (!upkeep(world, i, colony, nestScale, surfaceScale)) continue;
     }
     const layer = A.layer[i];

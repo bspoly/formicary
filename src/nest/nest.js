@@ -282,14 +282,6 @@ function frontierSources(nest) {
   return out;
 }
 
-/** Whether a cell is air. Off-grid is not air. */
-export function isAir(nest, x, y) {
-  const cx = x | 0;
-  const cy = y | 0;
-  if (x < 0 || y < 0 || cx >= nest.w || cy >= nest.h) return false;
-  return nest.soil[cy * nest.w + cx] === SOIL_AIR;
-}
-
 /** A random open cell in a chamber, or null. */
 export function randomChamberCell(world, nest, chamber) {
   if (!chamber || !chamber.cells.length) return null;

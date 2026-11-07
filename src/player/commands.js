@@ -17,8 +17,8 @@ import { deposit } from '../pheromone/field.js';
 import { addResource } from '../surface/resources.js';
 import { nearestCell, setTerrain } from '../surface/surface.js';
 
-export const POLICY_MIN = 0.1;
-export const POLICY_MAX = 4;
+const POLICY_MIN = 0.1;
+const POLICY_MAX = 4;
 const MAX_BRUSH_RADIUS = 24;
 const MAX_BRUSH_AMOUNT = 12;
 const MAX_MARKS = 16;
