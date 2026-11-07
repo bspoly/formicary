@@ -18,14 +18,14 @@ Each scenario, 24 seeds, won out of 24. The goals were chosen on other seeds, so
 
 | Scenario | Goal | Hands off | Usual habits | Playing to the scenario |
 | --- | --- | --- | --- | --- |
-| The lone queen | Reach 60 adults by day 58 | 10 | 20 | 20 |
-| The long cold | Have 150 adults and 100 food on day 43, when spring has come | 8 | 11 | 16 |
-| Too close for comfort | Have twice their adults, or see them gone, by day 70 | 5 | 12 | 22 |
-| High water | Never fall below 120 adults, and have 250 on day 30 | 3 | 4 | 17 |
-| Crimson tide | Have 270 adults on day 40 | 6 | 11 | 15 |
-| Colonise the garden | Hold 4000 cells of territory by day 70 | 11 | 22 | 20 |
-| Living beside humans | Reach 400 adults by day 40 | 4 | 19 | 19 |
-| The swarm | Have 190 adults on day 30 | 9 | 10 | 12 |
+| The lone queen | Reach 60 adults by day 58 | 14 | 22 | 22 |
+| The long cold | Have 150 adults and 100 food on day 43, when spring has come | 7 | 13 | 15 |
+| Too close for comfort | Have twice their adults, or see them gone, by day 70 | 4 | 9 | 24 |
+| High water | Never fall below 120 adults, and have 250 on day 30 | 3 | 5 | 18 |
+| Crimson tide | Have 270 adults on day 40 | 6 | 10 | 11 |
+| Colonise the garden | Hold 4000 cells of territory by day 70 | 10 | 19 | 17 |
+| Living beside humans | Reach 400 adults by day 40 | 7 | 22 | 22 |
+| The swarm | Have 190 adults on day 30, or beat the swarm back below 120 | 11 | 13 | 16 |
 
 ## In the short run
 

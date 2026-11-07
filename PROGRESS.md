@@ -2,7 +2,7 @@
 
 ## Current state
 
-All 17 phases are built, plus a settings screen, world options, three map sizes, a minimap and a skip for the founding wait. The game runs from `index.html` with no install and no network calls.
+All 17 phases are built, plus a settings screen, world options, three map sizes, a minimap, a skip for the founding wait, scenarios tuned against a bot, and a tool to seal the doors. The game runs from `index.html` with no install and no network calls.
 
 ## Latest measured results
 
@@ -11,7 +11,7 @@ All 17 phases are built, plus a settings screen, world options, three map sizes,
 - Sensitivity: 49 tunables, 0 failed runs, 3 flagged. See SENSITIVITY.md and DECISIONS.md.
 - Long runs: 6 colonies over 50 years, 0 errors, all 6 alive at year 49. In the run before sleeping ants began waking to eat, 2 of 6 had died, though that cause was never traced. Heap stayed between 18 and 62 MB.
 - Browser: a lone queen grown to 631 adults in 77 seconds of real time, from file://, on the game's own loop, with no console errors. See `npm run grow`.
-- Tools: playing with everything that helped gave 19% more adults and 24% more food than hands off, and was better on 14 of 16 seeds. See BOT.md. In scenarios on seeds not used to set them, hands off won 29%, usual habits 57%, and playing to the scenario 73%.
+- Tools: playing with everything that helped gave 19% more adults and 24% more food than hands off, and was better on 14 of 16 seeds. See BOT.md. In scenarios on seeds not used to set them, hands off won 32%, usual habits 59%, and playing to the scenario 76%. BOT.md has each one, from 24 seeds. On 96 fresh seeds, The swarm was 42%, 61% and 68%, and Crimson tide 32%, 54% and 68%, each within about 10 points.
 - Trails: median x1.03 of A* returning, x1.16 outbound. On 1 of 40 maps the ants never found the food.
 - Stretch: every designed species, world preset, map size and scenario in STRETCH.md survived in at least 11 of 12 seeds, with no sim errors. At 2.5 years the median colony has 416 adults on Gentle, 289 on Standard and 176 on Harsh, and 342 on a Large map and 333 on a Huge one.
 - Flicker at 64x, in brightness levels travelled per second: always on about 133. Steady measured between 4 and 13 across runs, and off between 5 and 17.
@@ -24,7 +24,8 @@ All 17 phases are built, plus a settings screen, world options, three map sizes,
 - Nuptial flights found daughter colonies on the same map. There is no larger persistent world.
 - The strategy comparison shows the second colony as a small live picture beside the main view and on the charts. It is not a full split screen.
 - Army ants appear only in The swarm scenario.
-- The swarm separates play least well: hands off won 9 of 24, and good play 12.
+- Hands off still wins about 4 in 10 of The swarm, and more than half of The lone queen.
+- No person has played the tuned scenarios yet. All of the balance rests on a simple bot.
 - Painting trails helps in the short run but not over years, on a map where half the food rots unfound.
 - The `floodRate` row of the sweep says little, because its test conditions kill colonies by themselves.
 - No crowding or congestion rule in the spatial grid.
@@ -32,7 +33,7 @@ All 17 phases are built, plus a settings screen, world options, three map sizes,
 
 ## Next
 
-Giving players a better answer to the swarm. A real GPU frame rate measurement would settle the open performance question.
+Watching a person play the scenarios. A real GPU frame rate measurement would settle the open performance question.
 
 ## Environment notes
 
