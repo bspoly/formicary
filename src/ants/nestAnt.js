@@ -72,6 +72,12 @@ const HUNGRY = 0.25;
 const EAT_TO = 0.85;
 const WANDER_PERIOD = 25;
 const WANDER_STEP = 0.5;
+const GOLDEN_ANGLE = 2.399963;
+const GOLDEN_RATIO = 0.618034;
+const SETTLE_PERIOD = 6;
+const SETTLE_STEP = 0.9;
+const SETTLE_REACH = 0.85;
+const SETTLE_CLOSE = 0.6;
 const DIG_SHIFT = 200;
 const FARM_SHIFT = 160;
 const FARM_RATE = 0.012;
@@ -164,6 +170,33 @@ function wander(world, i, nest) {
   if (nx < 0 || ny < 0 || cx >= nest.w || cy >= nest.h) return;
   if (nest.soil[cy * nest.w + cx] === SOIL_AIR) {
     A.h[i] = Math.atan2(ny - A.y[i], nx - A.x[i]);
+    placeAnt(A, i, nx, ny);
+  }
+}
+
+/**
+ * Resting ants spread through a room rather than heaping up at its door. Each keeps to a spot of its
+ * own, as real workers keep to small personal zones (Sendova-Franks and Franks, 1995). The spots lie
+ * on a sunflower spiral, which fills a room evenly however many ants there are.
+ */
+function settleIn(world, i, nest) {
+  const A = world.ants;
+  const id = nest.chamberId[(A.y[i] | 0) * nest.w + (A.x[i] | 0)];
+  if (!id) return;
+  const room = nest.chambers.find((r) => r.id === id);
+  if (!room) return;
+  const angle = i * GOLDEN_ANGLE;
+  const reach = Math.sqrt((i * GOLDEN_RATIO) % 1) * SETTLE_REACH;
+  const dx = room.cx + Math.cos(angle) * reach * room.rx - A.x[i];
+  const dy = room.cy + Math.sin(angle) * reach * room.ry - A.y[i];
+  const len = Math.sqrt(dx * dx + dy * dy);
+  if (len < SETTLE_CLOSE) return;
+  const step = len < SETTLE_STEP ? len : SETTLE_STEP;
+  const nx = A.x[i] + (dx / len) * step;
+  const ny = A.y[i] + (dy / len) * step;
+  const cell = (ny | 0) * nest.w + (nx | 0);
+  if (nest.soil[cell] === SOIL_AIR && nest.chamberId[cell] === id) {
+    A.h[i] = Math.atan2(dy, dx);
     placeAnt(A, i, nx, ny);
   }
 }
@@ -622,6 +655,7 @@ export function stepNestAnt(world, i) {
       return;
     }
     case S_REST:
+      if ((world.tick + i) % SETTLE_PERIOD === 0) settleIn(world, i, nest);
       if (A.health[i] < A.maxHealth[i] && A.crop[i] > HEAL_MIN_CROP) {
         A.health[i] = Math.min(A.maxHealth[i], A.health[i] + HEAL_RATE);
       }
@@ -645,6 +679,7 @@ export function stepNestAnt(world, i) {
       stepFarm(world, i, nest);
       return;
     case S_DORMANT:
+      if ((world.tick + i) % SETTLE_PERIOD === 0) settleIn(world, i, nest);
       return;
     default:
       rest(world, i);

@@ -13,7 +13,7 @@ import { createScenarioWorld } from '../src/player/campaign.js';
 import { scenarioById } from '../src/data/campaign.js';
 import { hashWorld } from '../src/save/hash.js';
 import { issue } from '../src/player/commands.js';
-import { QUEEN, TICKS_PER_DAY } from '../src/data/constants.js';
+import { LAYER_NEST, QUEEN, S_REST, TICKS_PER_DAY } from '../src/data/constants.js';
 
 const DAY = TICKS_PER_DAY;
 
@@ -207,6 +207,39 @@ test('a roof fall bruises a queen but does not end the colony', () => {
   assert.ok(colony.counts.queens >= 1, 'she lived');
   assert.ok(w.ants.alive[q] && w.ants.caste[q] === QUEEN);
   assert.ok(w.ants.health[q] > 0);
+  checkInvariants(w, assert);
+});
+
+test('resting ants spread through a room instead of heaping at its door', () => {
+  // Regression: a grown colony's 498 resting ants showed as two blobs in the hibernation room.
+  const w = calmWorld({ workers: 120 });
+  const nest = w.colonies[0].nest;
+  const room = nest.chambers.find((c) => c.state === 'ready' && c.rx >= 6);
+  assert.ok(room, 'a big enough room');
+  const door = room.cells.find((c) => nest.soil[c] === 0);
+  const A = w.ants;
+  const crowd = [];
+  for (let i = 0; i < A.top && crowd.length < 60; i++) {
+    if (!A.alive[i] || A.caste[i] === QUEEN) continue;
+    A.layer[i] = LAYER_NEST;
+    A.x[i] = (door % nest.w) + 0.5;
+    A.y[i] = Math.floor(door / nest.w) + 0.5;
+    A.state[i] = S_REST;
+    A.timer[i] = 100000;
+    A.crop[i] = 1;
+    crowd.push(i);
+  }
+  runTicks(w, 200);
+  const cells = new Set();
+  let inRoom = 0;
+  for (const i of crowd) {
+    if (!A.alive[i] || A.state[i] !== S_REST) continue;
+    const cell = (A.y[i] | 0) * nest.w + (A.x[i] | 0);
+    cells.add(cell);
+    if (nest.chamberId[cell] === room.id) inRoom++;
+  }
+  assert.ok(inRoom >= 30, `${inRoom} stayed in the room`);
+  assert.ok(cells.size >= 20, `${inRoom} ants on only ${cells.size} cells`);
   checkInvariants(w, assert);
 });
 

@@ -3155,6 +3155,12 @@
   var EAT_TO = 0.85;
   var WANDER_PERIOD = 25;
   var WANDER_STEP = 0.5;
+  var GOLDEN_ANGLE = 2.399963;
+  var GOLDEN_RATIO = 0.618034;
+  var SETTLE_PERIOD = 6;
+  var SETTLE_STEP = 0.9;
+  var SETTLE_REACH = 0.85;
+  var SETTLE_CLOSE = 0.6;
   var DIG_SHIFT = 200;
   var FARM_SHIFT = 160;
   var FARM_RATE = 0.012;
@@ -3231,6 +3237,27 @@
     if (nx < 0 || ny < 0 || cx >= nest.w || cy >= nest.h) return;
     if (nest.soil[cy * nest.w + cx] === SOIL_AIR) {
       A.h[i] = Math.atan2(ny - A.y[i], nx - A.x[i]);
+      placeAnt(A, i, nx, ny);
+    }
+  }
+  function settleIn(world, i, nest) {
+    const A = world.ants;
+    const id = nest.chamberId[(A.y[i] | 0) * nest.w + (A.x[i] | 0)];
+    if (!id) return;
+    const room = nest.chambers.find((r) => r.id === id);
+    if (!room) return;
+    const angle = i * GOLDEN_ANGLE;
+    const reach = Math.sqrt(i * GOLDEN_RATIO % 1) * SETTLE_REACH;
+    const dx = room.cx + Math.cos(angle) * reach * room.rx - A.x[i];
+    const dy = room.cy + Math.sin(angle) * reach * room.ry - A.y[i];
+    const len = Math.sqrt(dx * dx + dy * dy);
+    if (len < SETTLE_CLOSE) return;
+    const step = len < SETTLE_STEP ? len : SETTLE_STEP;
+    const nx = A.x[i] + dx / len * step;
+    const ny = A.y[i] + dy / len * step;
+    const cell = (ny | 0) * nest.w + (nx | 0);
+    if (nest.soil[cell] === SOIL_AIR && nest.chamberId[cell] === id) {
+      A.h[i] = Math.atan2(dy, dx);
       placeAnt(A, i, nx, ny);
     }
   }
@@ -3643,6 +3670,7 @@
         return;
       }
       case S_REST:
+        if ((world.tick + i) % SETTLE_PERIOD === 0) settleIn(world, i, nest);
         if (A.health[i] < A.maxHealth[i] && A.crop[i] > HEAL_MIN_CROP) {
           A.health[i] = Math.min(A.maxHealth[i], A.health[i] + HEAL_RATE);
         }
@@ -3665,6 +3693,7 @@
         stepFarm(world, i, nest);
         return;
       case S_DORMANT:
+        if ((world.tick + i) % SETTLE_PERIOD === 0) settleIn(world, i, nest);
         return;
       default:
         rest(world, i);
@@ -10258,7 +10287,13 @@
     for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619);
     return h >>> 0;
   }
+  function refreshDerivedData(world) {
+    refreshResourceGrid(world);
+    const nest = world.colonies[0]?.nest;
+    if (nest) rebuildNav(world, nest);
+  }
   function serialiseWorld(world, meta = {}) {
+    refreshDerivedData(world);
     const body = JSON.stringify(encode(world));
     return JSON.stringify({
       magic: SAVE_MAGIC,

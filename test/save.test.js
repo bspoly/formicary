@@ -36,6 +36,23 @@ test('a loaded world continues exactly as the original would have', () => {
   assert.equal(hashWorld(stripSpecies(b)), hashWorld(stripSpecies(a)));
 });
 
+test('a loaded world continues exactly, wherever the save happens to fall', () => {
+  // Regression: a group carry or a stale nest map at the moment of saving made the copy drift at once.
+  for (const [seed, at] of [
+    [21, 900],
+    [5, 1711],
+    [9, 2400],
+    [33, 3107],
+  ]) {
+    const a = createWorld({ seed, start: 'established', workers: 70, rivals: 2 });
+    runTicks(a, at);
+    const b = deserialiseWorld(serialiseWorld(a));
+    runTicks(a, 300);
+    runTicks(b, 300);
+    assert.equal(hashWorld(stripSpecies(b)), hashWorld(stripSpecies(a)), `seed ${seed} at ${at}`);
+  }
+});
+
 test('saves are compact, because empty chemistry is mostly zeros', () => {
   const text = serialiseWorld(busy());
   assert.ok(text.length < 8e6, `${(text.length / 1e6).toFixed(1)} MB`);

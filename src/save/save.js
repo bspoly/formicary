@@ -2,6 +2,8 @@
 // Everything is validated before it replaces the running game: a corrupt file gives a clear error.
 import { SAVE_MAGIC, SAVE_VERSION } from '../data/constants.js';
 import { SPECIES } from '../data/species.js';
+import { rebuildNav } from '../nest/nest.js';
+import { refreshResourceGrid } from '../surface/resources.js';
 
 const SKIP_KEYS = new Set(['cache', 'tripLog', 'species']);
 const TYPED = {
@@ -113,7 +115,19 @@ function checksum(text) {
 }
 
 /** A world as a save string. */
+/**
+ * Navigation maps and the food lookup are not saved, and are allowed to lag the world by a few ticks
+ * for speed. A loaded copy rebuilds them fresh, so without this the two worlds would disagree straight
+ * away. Bringing the original up to date as well means both continue from the same state.
+ */
+function refreshDerivedData(world) {
+  refreshResourceGrid(world);
+  const nest = world.colonies[0]?.nest;
+  if (nest) rebuildNav(world, nest);
+}
+
 export function serialiseWorld(world, meta = {}) {
+  refreshDerivedData(world);
   const body = JSON.stringify(encode(world));
   return JSON.stringify({
     magic: SAVE_MAGIC,
