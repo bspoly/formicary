@@ -10,6 +10,7 @@ import {
   MAX_BROOD,
   PUPA,
   SOLDIER,
+  QUEEN_SIGNAL_FAILING,
   SPRING,
   SUMMER,
   TICKS_PER_DAY,
@@ -37,7 +38,6 @@ const ALATE_RATE = 0.05;
 const ALATE_BOOST = 3;
 const GYNE_SHARE = 0.35;
 const EMERGENCY_QUEEN_RATE = 0.2;
-const QUEEN_SIGNAL_LOW = 0.15;
 const CANNIBAL_RETURN = 0.6;
 const EMERGE_CROP = 0.3;
 /** Brood smell, which is how a nurse finds the pile. Each item renews it on its own cadence. */
@@ -141,8 +141,8 @@ function chooseCaste(world, colony) {
   const counts = colony.counts;
   // Queen scent suppresses reproductive larvae. When it fades, young larvae can become queens.
   if (
-    colony.queenSignal < QUEEN_SIGNAL_LOW &&
-    counts.queens === 0 &&
+    colony.queenSignal < QUEEN_SIGNAL_FAILING &&
+    counts.gynes === 0 &&
     rand(r) < EMERGENCY_QUEEN_RATE
   )
     return GYNE;

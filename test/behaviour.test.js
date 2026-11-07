@@ -65,6 +65,35 @@ test('workers learn of a dead queen only as her scent fades', () => {
   assert.ok(colony.queenSignal < 0.1, `signal ${colony.queenSignal}`);
 });
 
+test('an ageing queen is superseded: workers raise a successor while she still lives', () => {
+  const world = calmWorld({ workers: 150, seed: 3 });
+  runTicks(world, 6 * DAY);
+  const A = world.ants;
+  const colony = world.colonies[0];
+  let queen = -1;
+  for (let i = 0; i < A.top; i++) if (A.alive[i] && A.caste[i] === QUEEN) queen = i;
+  // Very near the end, with a long enough life left in absolute terms for this to play out.
+  A.life[queen] = 80 * DAY;
+  A.age[queen] = A.life[queen] * 0.96;
+  const gen = colony.queenGeneration ?? 0;
+  runTicks(world, 30 * DAY);
+  assert.ok((colony.queenGeneration ?? 0) > gen, 'a new queen was accepted');
+  assert.ok(colony.counts.queens > 0, 'and the colony has a queen');
+});
+
+test('the diary says when a colony has ended', () => {
+  const world = calmWorld({ workers: 4, foods: [] });
+  const A = world.ants;
+  const b = world.brood;
+  runTicks(world, 2);
+  for (let i = 0; i < A.top; i++) if (A.alive[i]) killAnt(world, i, D_AGE);
+  for (let i = 0; i < b.top; i++) b.alive[i] = 0;
+  b.count = 0;
+  runTicks(world, 60);
+  assert.ok(world.chronicle.entries.some((e) => e.key === 'colonyEnded'));
+  checkInvariants(world, assert);
+});
+
 test('alarm scent in the nest wakes resting ants and raises the colony alert', () => {
   const world = calmWorld({ workers: 80 });
   runTicks(world, 60);

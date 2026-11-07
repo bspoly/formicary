@@ -216,6 +216,15 @@ function tendCorpses(world) {
   world.corpsesInNest = nestDead;
 }
 
+/** A colony with no adults, queen, flyers or brood is over, and the diary should say so. */
+function noticeTheEnd(world, colony) {
+  const c = colony.counts;
+  if (colony.ended || c.total > 0 || c.eggs + c.larvae + c.pupae > 0) return;
+  colony.ended = true;
+  colony.extinct = true;
+  world.chronicleEvents.push({ type: 'colonyEnded', tick: world.tick });
+}
+
 /** A war ends when its time is up. */
 function reviewWar(world, colony) {
   const raid = colony.raid;
@@ -241,6 +250,7 @@ export function stepColonyNeeds(world) {
     updateDormancy(world, colony);
     queenPolitics(world, colony);
     considerFlight(world, colony);
+    noticeTheEnd(world, colony);
     reviewWar(world, colony);
     computeStimuli(world, colony);
   }

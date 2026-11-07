@@ -188,6 +188,14 @@ const T = {
     'The parties sent against the {name}s have come home.',
     'The fighting with the {name}s has died down, and the colony has gone back to its work.',
   ],
+  supersedure: [
+    'The old queen is failing, and her scent has thinned. The workers have accepted a daughter in her place.',
+    'A young queen is laying alongside the old one now. The colony has chosen its next generation.',
+  ],
+  colonyEnded: [
+    'The last of them is gone. The colony lived {age} years. The tunnels will stand empty for a while, until the rain finds them.',
+    'That is the end of it, after {age} years. Nothing moves in the nest now.',
+  ],
   evacuation: ['At your urging, the alarm has gone through the nest. Nurses are moving the brood.'],
   entranceMoved: [
     'The diggers broke through to daylight, and the colony has a new door to the {dir}.',
@@ -334,7 +342,9 @@ export function daySummary(world) {
   if (change > adults * 0.25) trend = `The colony grew by ${change}, to ${adults}.`;
   else if (change < -adults * 0.25)
     trend = `It has been a hard season: ${-change} fewer than before, ${adults} now.`;
-  else if (adults === 0) trend = 'The queen is still alone with her brood.';
+  else if (adults === 0 && c.queens > 0) trend = 'The queen is still alone with her brood.';
+  else if (adults === 0)
+    trend = 'There is no queen and there are no workers. What brood remains is on its own.';
   else trend = `The colony holds at ${adults}.`;
   const larder =
     adults === 0

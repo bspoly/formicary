@@ -129,8 +129,10 @@ export function walkOnMap(world, i, nest, map) {
     const nx = cx + DX4[dir];
     const ny = cy + DY4[dir];
     if (nx < 0 || ny < 0 || nx >= w || ny >= nest.h) continue;
-    const nd = map[ny * w + nx];
-    if (nd >= 0 && nd < bestD) {
+    const n = ny * w + nx;
+    const nd = map[n];
+    // The map can be a few ticks stale after a roof fall, so soil is checked as well as distance.
+    if (nd >= 0 && nd < bestD && nest.soil[n] === SOIL_AIR) {
       bestD = nd;
       best = dir;
     }

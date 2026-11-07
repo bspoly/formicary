@@ -10,7 +10,7 @@ export const PEAK_FRACTION = 0.38;
 const DIURNAL_AMPLITUDE = 4;
 const SEA_LEVEL_BASE = 0.2;
 const RAIN_LEVEL_GAIN = 0.1;
-const ACCUM_MAX = 2.6;
+const ACCUM_MAX = 4;
 const ACCUM_DRAIN_PER_DAY = 0.35;
 const WATER_UPDATE = 30;
 

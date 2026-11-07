@@ -30,6 +30,7 @@ import {
 import { caveInChance, enforceConnectivity, stepClimate, stepFlood } from '../src/nest/climate.js';
 import { chamberNeeds, proposeSite } from '../src/nest/digging.js';
 import { developmentRate } from '../src/brood/brood.js';
+import { walkOnMap } from '../src/ants/nestAnt.js';
 
 const DAY = TICKS_PER_DAY;
 
@@ -109,6 +110,31 @@ test('navigation maps lead downhill to the chamber from anywhere reachable', () 
     c = next;
   }
   assert.equal(map[c], 0);
+});
+
+test('a stale map cannot walk an ant into soil that has just fallen', () => {
+  const world = calmWorld({ workers: 5 });
+  const nest = world.colonies[0].nest;
+  rebuildNav(world, nest);
+  const map = world.cache.nav[CH_STORE];
+  const A = world.ants;
+  const e = nest.entrances[0].nx;
+  // Start one cell from a junction, then block the only way on without refreshing the map.
+  const c = e;
+  let next = -1;
+  for (const n of [c - 1, c + 1, c + nest.w]) {
+    if (n >= 0 && map[n] >= 0 && map[n] < map[c]) next = n;
+  }
+  assert.ok(next >= 0);
+  const i = 0;
+  A.x[i] = (e % nest.w) + 0.5;
+  A.y[i] = 0.5;
+  A.layer[i] = 1;
+  fillCell(nest, next);
+  for (let k = 0; k < 20; k++) {
+    walkOnMap(world, i, nest, map);
+    assert.equal(nest.soil[(A.y[i] | 0) * nest.w + (A.x[i] | 0)], SOIL_AIR, 'still in air');
+  }
 });
 
 test('a missing chamber falls back to something sensible', () => {

@@ -20,6 +20,7 @@ import { firstChamber, randomChamberCell } from '../nest/nest.js';
 import { deposit, totalOf } from '../pheromone/field.js';
 import { rand } from '../sim/rng.js';
 import { seasonOf } from '../sim/time.js';
+import { QUEEN_SIGNAL_FAILING } from '../data/constants.js';
 import { driftGenome } from './genetics.js';
 
 const SEASON_LAYING = [1, 1, 0.45, 0];
@@ -28,6 +29,7 @@ const FOUNDING_RATE_LIMIT = 0.3;
 const MATURITY_WORKERS = 110;
 const MATURITY_CAP = 12;
 const OLD_AGE_FRACTION = 0.85;
+const OLD_QUEEN_FLOOR = 0.25;
 const MIN_LAY_TEMP = 10;
 const FEEDING_PERIOD = 20;
 const FOUNDER_WORKERS = 4;
@@ -51,9 +53,18 @@ const FLIGHT_DAMP_GROUND = 0.8;
 /** Daily chance of a flight on a fair day, by season. */
 const FLIGHT_SEASON = [0.12, 0.3, 0.05, 0];
 const QUEEN_SCENT = 4;
-/** About what one queen's steady output of scent adds up to, over the whole nest. */
-const QUEEN_SCENT_FULL = 15;
+/** About what one healthy queen's steady output of scent adds up to, over the whole nest. */
+const QUEEN_SCENT_FULL = 45;
 const SIGNAL_RESPONSE = 0.1;
+
+/**
+ * An old queen fails slowly, but never quite to nothing, so there is still brood to raise a successor
+ * from when the workers notice. Both her eggs and her scent follow this curve.
+ */
+function fertility(lifeFraction) {
+  if (lifeFraction <= OLD_AGE_FRACTION) return 1;
+  return Math.max(OLD_QUEEN_FLOOR, (1 - lifeFraction) / (1 - OLD_AGE_FRACTION));
+}
 
 function layingRate(world, colony, i) {
   const A = world.ants;
@@ -71,7 +82,7 @@ function layingRate(world, colony, i) {
   const maturity = Math.min(MATURITY_CAP, 1 + adults / MATURITY_WORKERS);
   const founding = founder ? FOUNDING_RATE_LIMIT : 1;
   const f = A.age[i] / A.life[i];
-  const age = f > OLD_AGE_FRACTION ? Math.max(0, (1 - f) / (1 - OLD_AGE_FRACTION)) : 1;
+  const age = fertility(f);
   const season = SEASON_LAYING[seasonOf(world.tick)];
   return (p.eggRate / TICKS_PER_DAY) * maturity * foodFactor * broodRoom * founding * age * season;
 }
@@ -125,7 +136,7 @@ export function stepQueen(world, i) {
     }
   }
   if ((world.tick + i) % SCENT_PERIOD === 0)
-    deposit(nest.fields.queen, A.x[i], A.y[i], QUEEN_SCENT);
+    deposit(nest.fields.queen, A.x[i], A.y[i], QUEEN_SCENT * fertility(A.age[i] / A.life[i]));
 }
 
 /**
@@ -155,6 +166,12 @@ export function queenPolitics(world, colony) {
   if (queens.length === 0 && gynes.length > 0) {
     // Succession. A virgin queen mates close to home and takes over the colony.
     promote(world, colony, gynes[0], males > 0);
+    return;
+  }
+  // Supersedure: when a queen's scent is failing, the workers accept a young one in her place.
+  if (gynes.length && queens.length < MAX_QUEENS && colony.queenSignal < QUEEN_SIGNAL_FAILING) {
+    world.chronicleEvents.push({ type: 'supersedure', colony: colony.id, tick: world.tick });
+    promote(world, colony, gynes[0], true);
     return;
   }
   if (
@@ -199,7 +216,9 @@ export function considerFlight(world, colony) {
   let flew = 0;
   for (let i = 0; i < A.top; i++) {
     if (!A.alive[i] || A.colony[i] !== colony.id || A.layer[i] !== LAYER_NEST) continue;
-    if ((A.caste[i] === GYNE || A.caste[i] === MALE) && A.state[i] !== S_WALK) {
+    // A colony whose queen is failing keeps its young queens at home. It is going to need one.
+    const keep = A.caste[i] === GYNE && colony.queenSignal < QUEEN_SIGNAL_FAILING;
+    if (!keep && (A.caste[i] === GYNE || A.caste[i] === MALE) && A.state[i] !== S_WALK) {
       startWalk(world, i, CH_ENTRANCE, S_NUPTIAL);
       A.timer[i] = 0;
       flew++;

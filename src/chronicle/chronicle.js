@@ -223,7 +223,10 @@ const HANDLERS = {
     say(world, 'markFailed', { name: CHAMBER_NAMES[e.chamberType] });
   },
   caveIn(world, e) {
-    say(world, 'caveIn', { name: CHAMBER_NAMES[e.chamberType], deaths: e.deaths }, e.deaths > 5);
+    // A roof fall that hurt nobody is routine maintenance, not news.
+    if (e.deaths > 0) {
+      say(world, 'caveIn', { name: CHAMBER_NAMES[e.chamberType], deaths: e.deaths }, e.deaths > 5);
+    }
   },
   chamberLost(world, e) {
     say(world, 'chamberLost', { name: CHAMBER_NAMES[e.chamberType] }, true);
@@ -271,6 +274,12 @@ const HANDLERS = {
   warEnded(world, e) {
     const target = world.colonies[e.target];
     if (target) say(world, 'warEnded', { name: target.species.name, fell: target.extinct });
+  },
+  supersedure(world, e) {
+    if (e.colony === 0) say(world, 'supersedure', {}, true);
+  },
+  colonyEnded(world) {
+    say(world, 'colonyEnded', { age: Math.floor(world.tick / TICKS_PER_DAY / 40) }, true);
   },
   evacuation(world) {
     say(world, 'evacuation', {}, true);
@@ -387,12 +396,17 @@ function checkTrends(world) {
 export function stepChronicle(world) {
   const list = world.chronicleEvents;
   if (list.length) {
+    // Once the colony is gone there is nobody left to write about, so the diary stops.
+    const ended = world.colonies[0].ended && !world.chronicle.endWritten;
     for (const e of list) {
+      if (world.colonies[0].ended && !ended && e.type !== 'colonyEnded') continue;
       const h = Object.hasOwn(HANDLERS, e.type) ? HANDLERS[e.type] : null;
       if (h) h(world, e);
     }
     list.length = 0;
+    if (ended) world.chronicle.endWritten = true;
   }
+  if (world.colonies[0].ended) return;
   if (world.tick % TICKS_PER_DAY === 10) {
     checkMilestones(world);
     trailEffects(world);

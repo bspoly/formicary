@@ -330,6 +330,6 @@ export function enforceConnectivity(world, colony) {
 }
 
 export function dailyNest(world, colony) {
-  if (world.tick % TICKS_PER_DAY !== 7) return;
+  if (world.tick % TICKS_PER_DAY !== 7 || colony.ended) return;
   checkCaveIns(world, colony);
 }

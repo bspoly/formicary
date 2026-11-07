@@ -26,6 +26,7 @@ export function addResource(world, kind, x, y, amount, extra = {}) {
     moved: 0,
     visits: 0,
     lastVisit: -1,
+    bornAt: world.tick,
     discoveredBy: 0,
     herd: extra.herd ?? 0,
     tended: 0,

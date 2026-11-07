@@ -147,6 +147,7 @@
   var D_HUMAN = 9;
   var D_ENTOMB = 10;
   var D_FLIGHT = 11;
+  var QUEEN_SIGNAL_FAILING = 0.5;
   var EGG = 0;
   var LARVA = 1;
   var PUPA = 2;
@@ -1439,7 +1440,7 @@
       load: L_DRY,
       quality: 1.1,
       carry: "single",
-      spoil: 0.012,
+      spoil: 0.05,
       regen: 0,
       amount: [25, 70],
       radius: 2
@@ -1491,8 +1492,8 @@
       load: L_SUBSTRATE,
       quality: 0.5,
       carry: "cut",
-      spoil: 0.01,
-      regen: 0.5,
+      spoil: 0.05,
+      regen: 0,
       amount: [12, 30],
       radius: 3
     },
@@ -1681,6 +1682,7 @@
       moved: 0,
       visits: 0,
       lastVisit: -1,
+      bornAt: world.tick,
       discoveredBy: 0,
       herd: extra.herd ?? 0,
       tended: 0,
@@ -2535,7 +2537,6 @@
   var ALATE_BOOST = 3;
   var GYNE_SHARE = 0.35;
   var EMERGENCY_QUEEN_RATE = 0.2;
-  var QUEEN_SIGNAL_LOW = 0.15;
   var CANNIBAL_RETURN = 0.6;
   var EMERGE_CROP = 0.3;
   var BROOD_SCENT_PERIOD = 32;
@@ -2620,7 +2621,7 @@
     const p = world.params;
     const r = world.rng;
     const counts = colony.counts;
-    if (colony.queenSignal < QUEEN_SIGNAL_LOW && counts.queens === 0 && rand(r) < EMERGENCY_QUEEN_RATE)
+    if (colony.queenSignal < QUEEN_SIGNAL_FAILING && counts.gynes === 0 && rand(r) < EMERGENCY_QUEEN_RATE)
       return GYNE;
     const season = seasonOf(world.tick);
     const adults2 = counts.workers + counts.soldiers;
@@ -3163,8 +3164,9 @@
       const nx = cx + DX4[dir];
       const ny = cy + DY4[dir];
       if (nx < 0 || ny < 0 || nx >= w || ny >= nest.h) continue;
-      const nd = map[ny * w + nx];
-      if (nd >= 0 && nd < bestD) {
+      const n = ny * w + nx;
+      const nd = map[n];
+      if (nd >= 0 && nd < bestD && nest.soil[n] === SOIL_AIR) {
         bestD = nd;
         best = dir;
       }
@@ -3724,6 +3726,7 @@
   var MATURITY_WORKERS = 110;
   var MATURITY_CAP = 12;
   var OLD_AGE_FRACTION = 0.85;
+  var OLD_QUEEN_FLOOR = 0.25;
   var MIN_LAY_TEMP = 10;
   var FEEDING_PERIOD = 20;
   var FOUNDER_WORKERS = 4;
@@ -3745,8 +3748,12 @@
   var FLIGHT_DAMP_GROUND = 0.8;
   var FLIGHT_SEASON = [0.12, 0.3, 0.05, 0];
   var QUEEN_SCENT = 4;
-  var QUEEN_SCENT_FULL = 15;
+  var QUEEN_SCENT_FULL = 45;
   var SIGNAL_RESPONSE = 0.1;
+  function fertility(lifeFraction) {
+    if (lifeFraction <= OLD_AGE_FRACTION) return 1;
+    return Math.max(OLD_QUEEN_FLOOR, (1 - lifeFraction) / (1 - OLD_AGE_FRACTION));
+  }
   function layingRate(world, colony, i) {
     const A = world.ants;
     const p = world.params;
@@ -3762,7 +3769,7 @@
     const maturity = Math.min(MATURITY_CAP, 1 + adults2 / MATURITY_WORKERS);
     const founding = founder ? FOUNDING_RATE_LIMIT : 1;
     const f = A.age[i] / A.life[i];
-    const age = f > OLD_AGE_FRACTION ? Math.max(0, (1 - f) / (1 - OLD_AGE_FRACTION)) : 1;
+    const age = fertility(f);
     const season = SEASON_LAYING[seasonOf(world.tick)];
     return p.eggRate / TICKS_PER_DAY * maturity * foodFactor * broodRoom * founding * age * season;
   }
@@ -3813,7 +3820,7 @@
       }
     }
     if ((world.tick + i) % SCENT_PERIOD === 0)
-      deposit(nest.fields.queen, A.x[i], A.y[i], QUEEN_SCENT);
+      deposit(nest.fields.queen, A.x[i], A.y[i], QUEEN_SCENT * fertility(A.age[i] / A.life[i]));
   }
   function updateQueenSignal(colony) {
     const felt = Math.min(1, totalOf(colony.nest.fields.queen) / QUEEN_SCENT_FULL);
@@ -3835,6 +3842,11 @@
     const adults2 = colony.counts.workers + colony.counts.soldiers;
     if (queens.length === 0 && gynes.length > 0) {
       promote(world, colony, gynes[0], males > 0);
+      return;
+    }
+    if (gynes.length && queens.length < MAX_QUEENS && colony.queenSignal < QUEEN_SIGNAL_FAILING) {
+      world.chronicleEvents.push({ type: "supersedure", colony: colony.id, tick: world.tick });
+      promote(world, colony, gynes[0], true);
       return;
     }
     if (gynes.length && queens.length < MAX_QUEENS && colony.species.polygyne && adults2 > ADOPT_MIN_ADULTS && rand(r) < ADOPT_CHANCE) {
@@ -3863,7 +3875,8 @@
     let flew = 0;
     for (let i = 0; i < A.top; i++) {
       if (!A.alive[i] || A.colony[i] !== colony.id || A.layer[i] !== LAYER_NEST) continue;
-      if ((A.caste[i] === GYNE || A.caste[i] === MALE) && A.state[i] !== S_WALK) {
+      const keep = A.caste[i] === GYNE && colony.queenSignal < QUEEN_SIGNAL_FAILING;
+      if (!keep && (A.caste[i] === GYNE || A.caste[i] === MALE) && A.state[i] !== S_WALK) {
         startWalk(world, i, CH_ENTRANCE, S_NUPTIAL);
         A.timer[i] = 0;
         flew++;
@@ -4077,6 +4090,13 @@
     list.length = write2;
     world.corpsesInNest = nestDead;
   }
+  function noticeTheEnd(world, colony) {
+    const c = colony.counts;
+    if (colony.ended || c.total > 0 || c.eggs + c.larvae + c.pupae > 0) return;
+    colony.ended = true;
+    colony.extinct = true;
+    world.chronicleEvents.push({ type: "colonyEnded", tick: world.tick });
+  }
   function reviewWar(world, colony) {
     const raid = colony.raid;
     if (!raid || world.tick <= raid.until) return;
@@ -4099,6 +4119,7 @@
       updateDormancy(world, colony);
       queenPolitics(world, colony);
       considerFlight(world, colony);
+      noticeTheEnd(world, colony);
       reviewWar(world, colony);
       computeStimuli(world, colony);
     }
@@ -5058,7 +5079,7 @@
     scraps: [0.08, 0.14, 0.08, 0.02]
   };
   var MAX_RESOURCES = 160;
-  var FLOWER_PATCHES = 6;
+  var FLOWER_PATCHES_PER_BED = 3;
   var NECTAR_SEASONS = [true, true, false, false];
   var HERD_START = 12;
   var HERD_GROWTH = 0.04;
@@ -5081,8 +5102,27 @@
     }
     return null;
   }
+  function makeRoom(world) {
+    const list = world.resources;
+    let stale = -1;
+    let oldest = Infinity;
+    for (let k = 0; k < list.length; k++) {
+      const r = list[k];
+      if (r.regen > 0 || r.placed || r.carriers > 0) continue;
+      const seen = Math.max(r.lastVisit, r.bornAt ?? 0);
+      if (seen < oldest) {
+        oldest = seen;
+        stale = k;
+      }
+    }
+    if (stale < 0) return false;
+    world.foodWorld.decayed += list[stale].amount;
+    list.splice(stale, 1);
+    world.cache.resDirty = true;
+    return true;
+  }
   function spawn(world, kind, preferred) {
-    if (world.resources.length >= MAX_RESOURCES) return null;
+    if (world.resources.length >= MAX_RESOURCES && !makeRoom(world)) return null;
     const spot = findSpot(world, preferred);
     if (!spot) return null;
     const t = FOOD_TYPES[kind];
@@ -5156,7 +5196,7 @@
   function seedEcology(world, features) {
     const s = world.surface;
     for (const bed of features.beds) {
-      for (let k = 0; k < FLOWER_PATCHES / features.beds.length; k++) {
+      for (let k = 0; k < FLOWER_PATCHES_PER_BED; k++) {
         const a = rand(world.rng) * 2 * Math.PI;
         const d = rand(world.rng) * bed.r * 0.7;
         const x = bed.x + Math.cos(a) * d;
@@ -5180,7 +5220,7 @@
   var DIURNAL_AMPLITUDE = 4;
   var SEA_LEVEL_BASE = 0.2;
   var RAIN_LEVEL_GAIN = 0.1;
-  var ACCUM_MAX = 2.6;
+  var ACCUM_MAX = 4;
   var ACCUM_DRAIN_PER_DAY = 0.35;
   var WATER_UPDATE = 30;
   var KINDS = [
@@ -5558,6 +5598,14 @@
       "The parties sent against the {name}s have come home.",
       "The fighting with the {name}s has died down, and the colony has gone back to its work."
     ],
+    supersedure: [
+      "The old queen is failing, and her scent has thinned. The workers have accepted a daughter in her place.",
+      "A young queen is laying alongside the old one now. The colony has chosen its next generation."
+    ],
+    colonyEnded: [
+      "The last of them is gone. The colony lived {age} years. The tunnels will stand empty for a while, until the rain finds them.",
+      "That is the end of it, after {age} years. Nothing moves in the nest now."
+    ],
     evacuation: ["At your urging, the alarm has gone through the nest. Nurses are moving the brood."],
     entranceMoved: [
       "The diggers broke through to daylight, and the colony has a new door to the {dir}.",
@@ -5696,7 +5744,9 @@
     if (change > adults2 * 0.25) trend = `The colony grew by ${change}, to ${adults2}.`;
     else if (change < -adults2 * 0.25)
       trend = `It has been a hard season: ${-change} fewer than before, ${adults2} now.`;
-    else if (adults2 === 0) trend = "The queen is still alone with her brood.";
+    else if (adults2 === 0 && c.queens > 0) trend = "The queen is still alone with her brood.";
+    else if (adults2 === 0)
+      trend = "There is no queen and there are no workers. What brood remains is on its own.";
     else trend = `The colony holds at ${adults2}.`;
     const larder = adults2 === 0 ? `Her reserves stand at ${food2}.` : food2 > adults2 ? `The stores are full, at ${food2}.` : food2 > adults2 * 0.2 ? `There is ${food2} food in store.` : `Only ${food2} food in store.`;
     const year = yearOf(world.tick) + 1;
@@ -5923,7 +5973,9 @@
       say(world, "markFailed", { name: CHAMBER_NAMES[e.chamberType] });
     },
     caveIn(world, e) {
-      say(world, "caveIn", { name: CHAMBER_NAMES[e.chamberType], deaths: e.deaths }, e.deaths > 5);
+      if (e.deaths > 0) {
+        say(world, "caveIn", { name: CHAMBER_NAMES[e.chamberType], deaths: e.deaths }, e.deaths > 5);
+      }
     },
     chamberLost(world, e) {
       say(world, "chamberLost", { name: CHAMBER_NAMES[e.chamberType] }, true);
@@ -5971,6 +6023,12 @@
     warEnded(world, e) {
       const target = world.colonies[e.target];
       if (target) say(world, "warEnded", { name: target.species.name, fell: target.extinct });
+    },
+    supersedure(world, e) {
+      if (e.colony === 0) say(world, "supersedure", {}, true);
+    },
+    colonyEnded(world) {
+      say(world, "colonyEnded", { age: Math.floor(world.tick / TICKS_PER_DAY / 40) }, true);
     },
     evacuation(world) {
       say(world, "evacuation", {}, true);
@@ -6066,12 +6124,16 @@
   function stepChronicle(world) {
     const list = world.chronicleEvents;
     if (list.length) {
+      const ended = world.colonies[0].ended && !world.chronicle.endWritten;
       for (const e of list) {
+        if (world.colonies[0].ended && !ended && e.type !== "colonyEnded") continue;
         const h = Object.hasOwn(HANDLERS2, e.type) ? HANDLERS2[e.type] : null;
         if (h) h(world, e);
       }
       list.length = 0;
+      if (ended) world.chronicle.endWritten = true;
     }
+    if (world.colonies[0].ended) return;
     if (world.tick % TICKS_PER_DAY === 10) {
       checkMilestones(world);
       trailEffects(world);
@@ -7554,7 +7616,7 @@
     nest.dirty = true;
   }
   function dailyNest(world, colony) {
-    if (world.tick % TICKS_PER_DAY !== 7) return;
+    if (world.tick % TICKS_PER_DAY !== 7 || colony.ended) return;
     checkCaveIns(world, colony);
   }
 

@@ -23,7 +23,7 @@ const SPAWN_RATES = {
   scraps: [0.08, 0.14, 0.08, 0.02],
 };
 const MAX_RESOURCES = 160;
-const FLOWER_PATCHES = 6;
+const FLOWER_PATCHES_PER_BED = 3;
 const NECTAR_SEASONS = [true, true, false, false];
 const HERD_START = 12;
 const HERD_GROWTH = 0.04;
@@ -48,8 +48,33 @@ function findSpot(world, preferred) {
   return null;
 }
 
+/**
+ * The cap bounds memory, and must never decide what is on the map. If it stopped new food from
+ * appearing, piles out of every colony's reach would fill the list, and a nest would starve years
+ * later with the map full of food. So at the cap, the pile left alone the longest makes way.
+ */
+function makeRoom(world) {
+  const list = world.resources;
+  let stale = -1;
+  let oldest = Infinity;
+  for (let k = 0; k < list.length; k++) {
+    const r = list[k];
+    if (r.regen > 0 || r.placed || r.carriers > 0) continue;
+    const seen = Math.max(r.lastVisit, r.bornAt ?? 0);
+    if (seen < oldest) {
+      oldest = seen;
+      stale = k;
+    }
+  }
+  if (stale < 0) return false;
+  world.foodWorld.decayed += list[stale].amount;
+  list.splice(stale, 1);
+  world.cache.resDirty = true;
+  return true;
+}
+
 function spawn(world, kind, preferred) {
-  if (world.resources.length >= MAX_RESOURCES) return null;
+  if (world.resources.length >= MAX_RESOURCES && !makeRoom(world)) return null;
   const spot = findSpot(world, preferred);
   if (!spot) return null;
   const t = FOOD_TYPES[kind];
@@ -134,7 +159,7 @@ function dailySpawn(world) {
 export function seedEcology(world, features) {
   const s = world.surface;
   for (const bed of features.beds) {
-    for (let k = 0; k < FLOWER_PATCHES / features.beds.length; k++) {
+    for (let k = 0; k < FLOWER_PATCHES_PER_BED; k++) {
       const a = rand(world.rng) * 2 * Math.PI;
       const d = rand(world.rng) * bed.r * 0.7;
       const x = bed.x + Math.cos(a) * d;

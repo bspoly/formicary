@@ -76,6 +76,35 @@ test('resources: spoilage, regrowth, removal, and the ledger', () => {
   for (const k in FOOD_TYPES) assert.ok(FOOD_TYPES[k].quality > 0);
 });
 
+test('new food keeps appearing even when the map is at its resource cap', () => {
+  const world = createWorld({ seed: 2, rivals: 0, flags: { hazards: false } });
+  for (let k = 0; k < 400; k++) addResource(world, 'seed', 4 + (k % 240), 4 + ((k * 7) % 240), 50);
+  const count = world.resources.length;
+  const ids = new Set(world.resources.map((r) => r.id));
+  runTicks(world, 3 * DAY);
+  assert.ok(world.resources.length <= count, 'still bounded');
+  assert.ok(
+    world.resources.some((r) => !ids.has(r.id)),
+    'but fresh food has arrived',
+  );
+  const fw = world.foodWorld;
+  const lying = world.resources.reduce((s, r) => s + r.amount, 0);
+  assert.ok(
+    Math.abs(fw.created - fw.harvested - fw.decayed - lying) < 1e-6,
+    'the books still balance',
+  );
+});
+
+test('old piles rot in reasonable time, so the map turns over', () => {
+  const world = calmWorld({ workers: 2, foods: [] });
+  const r = addResource(world, 'seed', 30, 30, 50);
+  for (let t = 0; t < 40 * DAY; t += 30) {
+    world.tick = t + 30;
+    stepResources(world);
+  }
+  assert.ok(r.amount < 10, `left ${r.amount}`);
+});
+
 test('big items are group carried towards the nest when enough ants gather', () => {
   const world = calmWorld({
     workers: 200,

@@ -167,6 +167,9 @@ export const D_HUMAN = 9;
 export const D_ENTOMB = 10;
 export const D_FLIGHT = 11;
 
+/** Below this, workers begin raising and accepting a new queen. Used by brood and queen code. */
+export const QUEEN_SIGNAL_FAILING = 0.5;
+
 // Brood stages
 export const EGG = 0;
 export const LARVA = 1;
