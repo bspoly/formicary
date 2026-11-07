@@ -2,6 +2,7 @@
 import {
   CH_ENTRANCE,
   D_CAVE,
+  QUEEN,
   D_ENTOMB,
   LAYER_NEST,
   SOIL_AIR,
@@ -20,6 +21,7 @@ import { fillCell } from './nest.js';
 const CLIMATE_PERIOD = 60;
 const TRAFFIC_FADE = 0.97;
 const CAVE_ALARM = 10;
+const QUEEN_ROOF_WOUND = 0.3;
 const THERMAL_DEPTH = 28;
 /** Decomposition and the sun on the mound keep the ground a little warmer than the air's mean. */
 const SOIL_WARMTH = 5;
@@ -173,8 +175,34 @@ export function stepFlood(world, colony) {
   }
 }
 
+/**
+ * A partial roof fall leaves most of the room standing. A queen is large, armoured and rarely under
+ * the roof, and losing her to one unlucky fall would end a colony with nothing a player could have
+ * done about it. So she is bruised and scrambles clear, if there is anywhere left to go.
+ */
+function queenScramblesClear(world, nest, i, chamber, filled) {
+  const A = world.ants;
+  const cx = A.x[i];
+  const cy = A.y[i];
+  let best = -1;
+  let bestD = Infinity;
+  for (const cell of chamber.cells) {
+    if (nest.soil[cell] !== SOIL_AIR || filled.has(cell)) continue;
+    const d = Math.hypot((cell % nest.w) + 0.5 - cx, Math.floor(cell / nest.w) + 0.5 - cy);
+    if (d < bestD) {
+      bestD = d;
+      best = cell;
+    }
+  }
+  if (best < 0) return false;
+  A.x[i] = (best % nest.w) + 0.5;
+  A.y[i] = Math.floor(best / nest.w) + 0.5;
+  A.health[i] -= A.maxHealth[i] * QUEEN_ROOF_WOUND;
+  return A.health[i] > 0;
+}
+
 /** Kills ants in a list of just-filled cells, and brood too. */
-function crushContents(world, colony, filled) {
+function crushContents(world, colony, filled, roofOf = null) {
   const nest = colony.nest;
   const A = world.ants;
   const set = new Set(filled);
@@ -182,6 +210,9 @@ function crushContents(world, colony, filled) {
   for (let i = 0; i < A.top; i++) {
     if (!A.alive[i] || A.layer[i] !== LAYER_NEST || A.colony[i] !== colony.id) continue;
     if (set.has((A.y[i] | 0) * nest.w + (A.x[i] | 0))) {
+      if (roofOf && A.caste[i] === QUEEN && queenScramblesClear(world, nest, i, roofOf, set)) {
+        continue;
+      }
       killAnt(world, i, D_CAVE);
       deaths++;
     }
@@ -232,7 +263,7 @@ function checkCaveIns(world, colony) {
     if (!roof.length) continue;
     const fall = Math.max(1, Math.floor(air.length * CAVE_FALL_FRACTION));
     const filled = roof.slice(0, fall);
-    const deaths = crushContents(world, colony, filled);
+    const deaths = crushContents(world, colony, filled, c);
     for (const cell of filled) fillCell(nest, cell);
     deposit(nest.fields.alarm, c.cx, c.cy, CAVE_ALARM);
     c.dug = Math.max(0, c.dug - filled.length);

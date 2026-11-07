@@ -444,8 +444,9 @@
         rivals: 1,
         rivalSpecies: "raider",
         rivalDistance: 65,
-        rivalWorkers: 160,
-        params: { rivalAggression: 2.5 }
+        rivalWorkers: 300,
+        raidsFrom: 6,
+        params: { rivalAggression: 5 }
       },
       goal: "Survive 30 days with your queen",
       win: (w) => days(w) >= 30 && alive(w),
@@ -474,6 +475,24 @@
       goal: "Reach 400 workers despite the gardener",
       win: (w) => adults(w) >= 400,
       lose: (w) => !alive(w) && adults(w) === 0
+    },
+    {
+      id: "swarm",
+      title: "The swarm",
+      blurb: "Army ants have come into the garden. They have no nest and fear nothing, and every few days the whole river of them moves camp. Outlast them.",
+      setup: {
+        start: "established",
+        workers: 220,
+        rivals: 1,
+        rivalSpecies: "army",
+        rivalDistance: 70,
+        rivalWorkers: 420,
+        raidsFrom: 4,
+        params: { rivalAggression: 4 }
+      },
+      goal: "Keep 60 adults and your queen for 30 days",
+      win: (w) => days(w) >= 30 && adults(w) >= 60 && alive(w),
+      lose: (w) => !alive(w) && adults(w) < 5
     }
   ];
   var ACHIEVEMENTS = [
@@ -560,6 +579,12 @@
       title: "A court of queens",
       text: "Have three queens at once.",
       check: (w) => w.colonies[0].counts.queens >= 3
+    },
+    {
+      id: "supercolony",
+      title: "One family",
+      text: "See two daughter colonies living beside you in peace.",
+      check: (w) => w.colonies.filter((c) => c.parent === 0 && !c.extinct).length >= 2
     },
     {
       id: "conqueror",
@@ -1495,6 +1520,16 @@
       spoil: 0.05,
       regen: 0,
       amount: [12, 30],
+      radius: 3
+    },
+    sugar: {
+      name: "spilled sugar",
+      load: L_WET,
+      quality: 2,
+      carry: "single",
+      spoil: 0.09,
+      regen: 0,
+      amount: [40, 110],
       radius: 3
     },
     scraps: {
@@ -4126,8 +4161,22 @@
   }
 
   // src/data/species.js
-  var ALL_FOODS = { seed: 1, insect: 1, fruit: 1, nectar: 1, honeydew: 1, substrate: 1, scraps: 1 };
+  var ALL_FOODS = {
+    seed: 1,
+    insect: 1,
+    fruit: 1,
+    nectar: 1,
+    honeydew: 1,
+    substrate: 1,
+    scraps: 1,
+    sugar: 1
+  };
+  var MIN_BURN = 0.5;
   var BASE = {
+    /** Multiplies metabolism. The designed species pay for their advantages here. */
+    burn: 1,
+    /** A nomad has no fixed nest, and moves its whole bivouac every so often. */
+    nomad: false,
     speed: 1,
     capacity: 1,
     size: 1,
@@ -4196,7 +4245,16 @@
       latin: "Atta viridans",
       blurb: "Eats almost nothing it carries. Everything goes to a fungus garden below ground.",
       colour: "#5a3a1c",
-      foodPref: { seed: 0, insect: 0, fruit: 1, nectar: 0, honeydew: 0, substrate: 2, scraps: 0 },
+      foodPref: {
+        seed: 0,
+        insect: 0,
+        fruit: 1,
+        nectar: 0,
+        honeydew: 0,
+        substrate: 2,
+        scraps: 0,
+        sugar: 0
+      },
       capacity: 1.3,
       farmer: true,
       aggression: 0.25,
@@ -4216,6 +4274,32 @@
       capacity: 0.6,
       maxPopulation: 300
     },
+    army: {
+      ...BASE,
+      id: "army",
+      name: "Marauding army ant",
+      latin: "Eciton praedator",
+      blurb: "Has no nest, only a bivouac of living bodies, and moves it every few days. It sweeps the ground in columns and eats what cannot run.",
+      colour: "#3a2012",
+      aggression: 0.9,
+      attack: 1.25,
+      speed: 1.15,
+      raidBias: 2.5,
+      broodThief: 4,
+      nomad: true,
+      maxPopulation: 600,
+      growth: 1.3,
+      foodPref: {
+        seed: 0,
+        insect: 2,
+        fruit: 0,
+        nectar: 0,
+        honeydew: 0,
+        substrate: 0,
+        scraps: 1,
+        sugar: 1
+      }
+    },
     titan: {
       ...BASE,
       id: "titan",
@@ -4234,6 +4318,57 @@
       maxPopulation: 220
     }
   };
+  var DESIGN_TRAITS = [
+    {
+      key: "speed",
+      label: "Speed",
+      min: 0.7,
+      max: 1.4,
+      cost: 0.9,
+      text: "Faster trips, and everything else that walking pays for."
+    },
+    {
+      key: "capacity",
+      label: "Carrying strength",
+      min: 0.7,
+      max: 1.5,
+      cost: 0.7,
+      text: "More food per trip."
+    },
+    {
+      key: "size",
+      label: "Body size",
+      min: 0.75,
+      max: 1.4,
+      cost: 0.2,
+      text: "Bigger bodies carry and bite harder. They already eat more."
+    },
+    { key: "attack", label: "Bite", min: 0.6, max: 2, cost: 0.35, text: "Fights end sooner." },
+    { key: "health", label: "Toughness", min: 0.6, max: 2, cost: 0.35, text: "Harder to kill." },
+    {
+      key: "aggression",
+      label: "Boldness",
+      min: 0.1,
+      max: 0.8,
+      cost: 0,
+      text: "Bold ants stand and fight. Timid ants run, and live to forage."
+    }
+  ];
+  function designSpecies(choices = {}) {
+    const overrides = { designed: true };
+    let burn = 1;
+    for (const t of DESIGN_TRAITS) {
+      const base = SPECIES.player[t.key];
+      const raw = choices[t.key];
+      const v = typeof raw === "number" && Number.isFinite(raw) ? Math.min(t.max, Math.max(t.min, raw)) : base;
+      overrides[t.key] = v;
+      burn += (v - base) / base * t.cost;
+    }
+    overrides.burn = Math.max(MIN_BURN, burn);
+    if (typeof choices.name === "string" && choices.name.trim())
+      overrides.name = choices.name.trim().slice(0, 40);
+    return overrides;
+  }
   var RIVAL_SPECIES = ["raider", "swift", "leafcutter", "slaver", "titan"];
 
   // src/colony/colony.js
@@ -4285,6 +4420,7 @@
       deaths: new Int32Array(16),
       discoveries: {},
       genome: opts.genome ?? null,
+      parent: opts.parent ?? -1,
       name: opts.name ?? species.name,
       nest: null,
       home: null,
@@ -4294,6 +4430,12 @@
     };
     return colony;
   }
+  function rootOf(world, colony) {
+    let c = colony;
+    while (c.parent !== void 0 && c.parent >= 0) c = world.colonies[c.parent];
+    return c.id;
+  }
+  var areKin = (world, a, b) => a === b || rootOf(world, a) === rootOf(world, b);
   function colonyFoodHeld(world, colony) {
     const A = world.ants;
     let held = colony.stores.dry + colony.stores.wet + colony.fungus.substrate + colony.fungus.biomass;
@@ -4460,6 +4602,8 @@
   var RIVAL_GROWTH_DAYS = 160;
   var HOME_HEAL_PER_DAY = 0.05;
   var MIN_RIVAL_DISTANCE = 75;
+  var BIVOUAC_DAYS = 6;
+  var BIVOUAC_MIN_DISTANCE = 40;
   var SOLDIER_SHARE = 0.1;
   var GARDEN_RATE = 2e-3;
   var GARDEN_YIELD = 0.85;
@@ -4535,7 +4679,7 @@
     let best = null;
     let bestD = Infinity;
     for (const c of world.colonies) {
-      if (c === colony || c.extinct) continue;
+      if (c === colony || c.extinct || areKin(world, c, colony)) continue;
       const e = c.entrances[0];
       const d = Math.hypot(e.x - home.x, e.y - home.y);
       if (d < bestD) {
@@ -4553,7 +4697,30 @@
       RAID_PARTY_BASE + defenders * RAID_PARTY_PER_DEFENDER
     );
   }
+  function moveBivouac(world, colony) {
+    const avoid = world.colonies.filter((c) => c !== colony && !c.extinct).map((c) => c.entrances[0]);
+    const site = chooseNestSite(world, avoid, BIVOUAC_MIN_DISTANCE);
+    colony.entrances[0].x = site.x;
+    colony.entrances[0].y = site.y;
+    const A = world.ants;
+    for (let i = 0; i < A.top; i++) {
+      if (A.alive[i] && A.colony[i] === colony.id) {
+        A.homeX[i] = site.x;
+        A.homeY[i] = site.y;
+      }
+    }
+    world.chronicleEvents.push({
+      type: "bivouacMoved",
+      colony: colony.id,
+      x: site.x,
+      y: site.y,
+      tick: world.tick
+    });
+  }
   function dailyDecisions(world, colony) {
+    if (colony.species.nomad && Math.floor(world.tick / TICKS_PER_DAY) % BIVOUAC_DAYS === 0) {
+      moveBivouac(world, colony);
+    }
     const p = world.params;
     const c = colony.counts;
     const adults2 = c.workers + c.soldiers;
@@ -4570,7 +4737,7 @@
       colony.raid = null;
     }
     const raidChance = (colony.species.raidBias + RAID_BASE_INCLINATION) * RAID_DAILY_CHANCE * p.rivalAggression;
-    if (!colony.raid && warm && day >= RAID_FIRST_DAY && adults2 > MIN_RAID_WORKERS && chance(world.rng, raidChance)) {
+    if (!colony.raid && warm && day >= (colony.raidsFrom ?? RAID_FIRST_DAY) && adults2 > MIN_RAID_WORKERS && chance(world.rng, raidChance)) {
       const target = chooseRaidTarget(world, colony);
       if (target) {
         colony.raid = {
@@ -4604,7 +4771,7 @@
     const dt = NEED_INTERVAL;
     const winter = seasonOf(world.tick) === WINTER;
     const scale = winter ? p.dormancyMetabolism : 1;
-    const need = adults2 * p.metabolism * colony.species.size * scale * dt;
+    const need = adults2 * p.metabolism * colony.species.size * colony.species.burn * scale * dt;
     const eaten = Math.min(need, colony.stores.dry);
     colony.stores.dry -= eaten;
     colony.ledger.metabolised += eaten;
@@ -4651,7 +4818,11 @@
       parent: parent.id,
       name: `Daughter of the ${parent.species.name}`
     });
-    if (colony) colony.species = { ...colony.species, maxPopulation: 400, polygyne: false };
+    if (colony) {
+      colony.species = { ...colony.species, maxPopulation: 400, polygyne: false };
+      colony.speciesOverrides = { ...parent.speciesOverrides, maxPopulation: 400, polygyne: false };
+      world.hasKin = true;
+    }
     return colony;
   }
   function placeRivals(world, count) {
@@ -5079,6 +5250,8 @@
     scraps: [0.08, 0.14, 0.08, 0.02]
   };
   var MAX_RESOURCES = 160;
+  var SUGAR_DAILY_CHANCE = 0.35;
+  var SCRAPS_DAILY_CHANCE = 0.25;
   var FLOWER_PATCHES_PER_BED = 3;
   var NECTAR_SEASONS = [true, true, false, false];
   var HERD_START = 12;
@@ -5191,6 +5364,10 @@
       }
     }
     if (season === SPRING) reviveFlowers(world);
+    if (world.humanGarden) {
+      if (rand(world.rng) < SUGAR_DAILY_CHANCE) spawn(world, "sugar", TR_PATH);
+      if (rand(world.rng) < SCRAPS_DAILY_CHANCE) spawn(world, "scraps", TR_PATH);
+    }
     stepAphids(world);
   }
   function seedEcology(world, features) {
@@ -5597,6 +5774,10 @@
     warEnded: [
       "The parties sent against the {name}s have come home.",
       "The fighting with the {name}s has died down, and the colony has gone back to its work."
+    ],
+    bivouacMoved: [
+      "The army ants have moved their bivouac, and now hang somewhere to the {dir}.",
+      "A river of army ants crossed the garden overnight. They are to the {dir} now."
     ],
     supersedure: [
       "The old queen is failing, and her scent has thinned. The workers have accepted a daughter in her place.",
@@ -6024,6 +6205,10 @@
       const target = world.colonies[e.target];
       if (target) say(world, "warEnded", { name: target.species.name, fell: target.extinct });
     },
+    bivouacMoved(world, e) {
+      if (!tooSoon(world, "bivouac", 5))
+        say(world, "bivouacMoved", { dir: place(world, e.x, e.y).dir });
+    },
     supersedure(world, e) {
       if (e.colony === 0) say(world, "supersedure", {}, true);
     },
@@ -6199,6 +6384,11 @@
       genome: createGenome(world.rng),
       name: opts.colonyName ?? "The Colony"
     });
+    if (opts.species) {
+      colony.speciesOverrides = designSpecies(opts.species);
+      colony.species = { ...colony.species, ...colony.speciesOverrides };
+      if (colony.speciesOverrides.name) colony.name = colony.speciesOverrides.name;
+    }
     initColonyStats(colony);
     colony.queenSignal = 1;
     colony.digNeed = 0;
@@ -6457,6 +6647,8 @@
     const prob = fights ? 1 : species.aggression;
     anyNeighbour(world, i, FIGHT_RANGE, (j) => {
       if (A.colony[j] === colonyId) return false;
+      if (world.hasKin && areKin(world, world.colonies[colonyId], world.colonies[A.colony[j]]))
+        return false;
       if (A.caste[j] !== SOLDIER && A.state[j] === S_FLEE && !fights) return false;
       if (rand(world.rng) < prob) {
         releaseSpecial(world, i);
@@ -6932,6 +7124,7 @@
     let foreign = 0;
     for (const other of world.colonies) {
       if (other === colony || other.extinct) continue;
+      if (world.hasKin && areKin(world, colony, other)) continue;
       const v = other.fields.identity.a[cell];
       if (v > foreign) foreign = v;
     }
@@ -7151,7 +7344,7 @@
     }
     const layer = A.layer[i];
     if (layer === LAYER_HOME) return true;
-    let rate = p.metabolism * A.size[i];
+    let rate = p.metabolism * A.size[i] * colony.species.burn;
     if (A.caste[i] === QUEEN) rate *= QUEEN_METABOLISM;
     if (layer === LAYER_SURFACE) rate *= surfaceScale;
     else if (A.state[i] === S_DORMANT || colony.dormant) rate *= nestTempScale * p.dormancyMetabolism;
@@ -7340,6 +7533,7 @@
   var CLIMATE_PERIOD = 60;
   var TRAFFIC_FADE = 0.97;
   var CAVE_ALARM = 10;
+  var QUEEN_ROOF_WOUND = 0.3;
   var THERMAL_DEPTH = 28;
   var SOIL_WARMTH = 5;
   var ANT_HEAT = 0.4;
@@ -7480,7 +7674,27 @@
       world.chronicleEvents.push({ type: "floodEnd", colony: colony.id, tick: world.tick });
     }
   }
-  function crushContents(world, colony, filled) {
+  function queenScramblesClear(world, nest, i, chamber, filled) {
+    const A = world.ants;
+    const cx = A.x[i];
+    const cy = A.y[i];
+    let best = -1;
+    let bestD = Infinity;
+    for (const cell of chamber.cells) {
+      if (nest.soil[cell] !== SOIL_AIR || filled.has(cell)) continue;
+      const d = Math.hypot(cell % nest.w + 0.5 - cx, Math.floor(cell / nest.w) + 0.5 - cy);
+      if (d < bestD) {
+        bestD = d;
+        best = cell;
+      }
+    }
+    if (best < 0) return false;
+    A.x[i] = best % nest.w + 0.5;
+    A.y[i] = Math.floor(best / nest.w) + 0.5;
+    A.health[i] -= A.maxHealth[i] * QUEEN_ROOF_WOUND;
+    return A.health[i] > 0;
+  }
+  function crushContents(world, colony, filled, roofOf = null) {
     const nest = colony.nest;
     const A = world.ants;
     const set = new Set(filled);
@@ -7488,6 +7702,9 @@
     for (let i = 0; i < A.top; i++) {
       if (!A.alive[i] || A.layer[i] !== LAYER_NEST || A.colony[i] !== colony.id) continue;
       if (set.has((A.y[i] | 0) * nest.w + (A.x[i] | 0))) {
+        if (roofOf && A.caste[i] === QUEEN && queenScramblesClear(world, nest, i, roofOf, set)) {
+          continue;
+        }
         killAnt(world, i, D_CAVE);
         deaths++;
       }
@@ -7529,7 +7746,7 @@
       if (!roof.length) continue;
       const fall = Math.max(1, Math.floor(air.length * CAVE_FALL_FRACTION));
       const filled = roof.slice(0, fall);
-      const deaths = crushContents(world, colony, filled);
+      const deaths = crushContents(world, colony, filled, c);
       for (const cell of filled) fillCell(nest, cell);
       deposit(nest.fields.alarm, c.cx, c.cy, CAVE_ALARM);
       c.dug = Math.max(0, c.dug - filled.length);
@@ -7624,6 +7841,8 @@
 
   // src/surface/hazards.js
   var GRACE_DAYS = 8;
+  var GARDENER_DAILY_CHANCE = 0.3;
+  var GARDENER_JOBS = ["pesticide", "foot", "hose", "mower"];
   var NEAR_HOME_MAX = 0.7;
   var NOTICED_AT = 250;
   var ALARM_ON_KILL = 6;
@@ -7704,8 +7923,16 @@
     }
     return null;
   }
+  function gardenerRoutine(world) {
+    if (!world.humanGarden || rand(world.rng) >= GARDENER_DAILY_CHANCE) return;
+    const spot = hazardSpot(world);
+    if (!spot) return;
+    const job = GARDENER_JOBS[Math.floor(rand(world.rng) * GARDENER_JOBS.length)];
+    spawnHazard(world, job, spot.x, spot.y);
+  }
   function dailySpawn2(world) {
     if (world.tick < GRACE_DAYS * TICKS_PER_DAY) return;
+    gardenerRoutine(world);
     const season = seasonOf(world.tick);
     const rate = world.params.hazardRate;
     for (const key of HAZARD_KEYS) {
@@ -8025,13 +8252,14 @@
         if (x > 8 && y > 8 && x < s.w - 8 && y < s.h - 8 && !s.block[y * s.w + x]) site = { x, y };
       }
       world.flags.rivals = true;
-      addRivalColony(
+      const rival = addRivalColony(
         world,
         setup.rivalSpecies,
         site ?? { x: 20, y: 20 },
         setup.rivalWorkers,
         setup.rivalWorkers
       );
+      if (setup.raidsFrom !== void 0) rival.raidsFrom = setup.raidsFrom;
     }
     if (setup.lowNest) {
       const s = world.surface;
@@ -8043,6 +8271,7 @@
       }
     }
     if (setup.humanGarden) {
+      world.humanGarden = true;
       for (let k = 0; k < SPILLS; k++) {
         const x = 12 + rand(world.rng) * (world.surface.w - 24);
         const y = 12 + rand(world.rng) * (world.surface.h - 24);
@@ -8673,6 +8902,7 @@
   };
   var FAR_COLOURS = {
     seed: "#c49c60",
+    sugar: "#f4f0e6",
     insect: "#3a3022",
     fruit: "#b23d33",
     nectar: "#f3c7da",
@@ -8797,6 +9027,16 @@
           ctx.ellipse(0, 0, zoom * 0.75, zoom * 0.34, 0, 0, 6.3);
           ctx.fill();
           ctx.restore();
+        }
+        break;
+      }
+      case "sugar": {
+        const count = Math.round(8 + load * 40);
+        for (let k = 0; k < count; k++) {
+          const a = rng(k, r.id) * 6.28;
+          const d = rng(k + 4, r.id) * size * 1.2;
+          ctx.fillStyle = k % 3 ? "#f7f3e8" : "#e6e0cf";
+          ctx.fillRect(Math.cos(a) * d, Math.sin(a) * d, zoom * 0.3, zoom * 0.3);
         }
         break;
       }
@@ -10249,6 +10489,76 @@
   function randomSeed() {
     return Math.floor(Math.random() * 1e6);
   }
+  function speciesEditor(app, seed, fail) {
+    const choices = {};
+    const cost = el("span", { class: "note" });
+    const update = () => {
+      const d = designSpecies(choices);
+      cost.textContent = `Every ant will burn food at ${Math.round(d.burn * 100)}% of the usual rate.`;
+    };
+    const rows = DESIGN_TRAITS.map((t) => {
+      const out = el("span", {}, "");
+      const input = el("input", {
+        type: "range",
+        min: String(t.min),
+        max: String(t.max),
+        step: "0.05",
+        value: String(SPECIES.player[t.key]),
+        "aria-label": t.label,
+        on: {
+          input: (e) => {
+            choices[t.key] = Number(e.target.value);
+            out.textContent = e.target.value;
+            update();
+          }
+        }
+      });
+      out.textContent = String(SPECIES.player[t.key]);
+      return el(
+        "div",
+        { class: "slider", title: t.text },
+        el("label", {}, el("span", {}, t.label), out),
+        input
+      );
+    });
+    const name = el("input", {
+      type: "text",
+      placeholder: "Name your species",
+      "aria-label": "Species name",
+      maxLength: 40
+    });
+    update();
+    return el(
+      "details",
+      {},
+      el(
+        "summary",
+        { style: { cursor: "pointer" } },
+        "Choose its traits. Every advantage has a cost."
+      ),
+      el("div", { class: "row", style: { margin: "6px 0" } }, name),
+      ...rows,
+      el(
+        "div",
+        { class: "row" },
+        cost,
+        el(
+          "button",
+          {
+            "data-start": "designed",
+            on: {
+              click: () => app.newGame({
+                seed: seed(),
+                mode: "sandbox",
+                species: { ...choices, name: name.value }
+              }).catch(fail)
+            }
+          },
+          "Found this colony"
+        )
+      )
+    );
+  }
   function buildMenu(app) {
     const menu = byId("menu");
     clear(menu);
@@ -10330,6 +10640,8 @@
           el("span", { class: "note" }, "Seed: the same number grows the same world."),
           seedInput
         ),
+        el("h2", {}, "Design a species"),
+        speciesEditor(app, seed, fail),
         el("h2", {}, "Scenarios"),
         el(
           "div",
@@ -11526,8 +11838,17 @@
     const scroll = panel.scrollTop;
     clear(panel);
     if (app.tab === "colony") colonyPanel(panel, app);
-    else if (app.tab === "charts") renderChartsPanel(panel, app.world, app.compare);
-    else if (app.tab === "chronicle") {
+    else if (app.tab === "charts") {
+      const compare = app.parallel ? { name: app.parallel.name, history: app.parallel.world.stats.history } : app.compare;
+      panel.append(
+        el(
+          "button",
+          { on: { click: () => app.parallel ? app.stopParallel() : app.startParallel() } },
+          app.parallel ? "Stop the parallel colony" : "Start a parallel colony from here"
+        )
+      );
+      renderChartsPanel(panel, app.world, compare);
+    } else if (app.tab === "chronicle") {
       chroniclePanel(panel, app);
       app.chronicleSeen = app.world.chronicle.entries.length;
     } else if (app.tab === "book") bookPanel(panel, app);
@@ -11764,6 +12085,19 @@
       app.tab = "charts";
       refreshPanel(app, true);
     };
+    app.startParallel = () => {
+      if (!app.world) return;
+      app.parallel = { world: cloneWorld(app.world), name: "If you had done nothing from here" };
+      app.tab = "charts";
+      app.toast(
+        "A parallel colony is now running without you. Anything you do from here shows up as a difference."
+      );
+      refreshPanel(app, true);
+    };
+    app.stopParallel = () => {
+      app.parallel = null;
+      refreshPanel(app, true);
+    };
     app.setTerrarium = (on) => setTerrarium(app, on);
     app.toggleMute = () => toggleMute(app.audio);
     app.step = () => {
@@ -11824,6 +12158,7 @@
     app.renderer.selected = -1;
     app.renderer.view = "surface";
     app.compare = null;
+    app.parallel = null;
     app.tickDebt = 0;
     resetOnboarding(app, mode === "terrarium" || mode === "campaign" || world.tick > 0);
     showMenu(app, false);
@@ -11904,6 +12239,7 @@
     let done = 0;
     while (app.tickDebt >= 1) {
       stepWorld(world);
+      if (app.parallel) stepWorld(app.parallel.world);
       app.tickDebt -= 1;
       done++;
       if ((done & 3) === 0 && performance.now() - start > budget) break;

@@ -96,8 +96,9 @@ export const SCENARIOS = [
       rivals: 1,
       rivalSpecies: 'raider',
       rivalDistance: 65,
-      rivalWorkers: 160,
-      params: { rivalAggression: 2.5 },
+      rivalWorkers: 300,
+      raidsFrom: 6,
+      params: { rivalAggression: 5 },
     },
     goal: 'Survive 30 days with your queen',
     win: (w) => days(w) >= 30 && alive(w),
@@ -127,6 +128,25 @@ export const SCENARIOS = [
     goal: 'Reach 400 workers despite the gardener',
     win: (w) => adults(w) >= 400,
     lose: (w) => !alive(w) && adults(w) === 0,
+  },
+  {
+    id: 'swarm',
+    title: 'The swarm',
+    blurb:
+      'Army ants have come into the garden. They have no nest and fear nothing, and every few days the whole river of them moves camp. Outlast them.',
+    setup: {
+      start: 'established',
+      workers: 220,
+      rivals: 1,
+      rivalSpecies: 'army',
+      rivalDistance: 70,
+      rivalWorkers: 420,
+      raidsFrom: 4,
+      params: { rivalAggression: 4 },
+    },
+    goal: 'Keep 60 adults and your queen for 30 days',
+    win: (w) => days(w) >= 30 && adults(w) >= 60 && alive(w),
+    lose: (w) => !alive(w) && adults(w) < 5,
   },
 ];
 
@@ -214,6 +234,12 @@ export const ACHIEVEMENTS = [
     title: 'A court of queens',
     text: 'Have three queens at once.',
     check: (w) => w.colonies[0].counts.queens >= 3,
+  },
+  {
+    id: 'supercolony',
+    title: 'One family',
+    text: 'See two daughter colonies living beside you in peace.',
+    check: (w) => w.colonies.filter((c) => c.parent === 0 && !c.extinct).length >= 2,
   },
   {
     id: 'conqueror',

@@ -81,6 +81,21 @@ export function startApp() {
     app.tab = 'charts';
     refreshPanel(app, true);
   };
+  // A parallel future: an exact copy runs alongside, with no further interference from the player.
+  // Anything you do from here on is the only difference between the two, and the charts show it.
+  app.startParallel = () => {
+    if (!app.world) return;
+    app.parallel = { world: cloneWorld(app.world), name: 'If you had done nothing from here' };
+    app.tab = 'charts';
+    app.toast(
+      'A parallel colony is now running without you. Anything you do from here shows up as a difference.',
+    );
+    refreshPanel(app, true);
+  };
+  app.stopParallel = () => {
+    app.parallel = null;
+    refreshPanel(app, true);
+  };
   app.setTerrarium = (on) => setTerrarium(app, on);
   app.toggleMute = () => toggleMute(app.audio);
   app.step = () => {
@@ -150,6 +165,7 @@ function installWorld(app, world, mode) {
   app.renderer.selected = -1;
   app.renderer.view = 'surface';
   app.compare = null;
+  app.parallel = null;
   app.tickDebt = 0;
   resetOnboarding(app, mode === 'terrarium' || mode === 'campaign' || world.tick > 0);
   showMenu(app, false);
@@ -240,6 +256,7 @@ function advance(app, dtMs) {
   let done = 0;
   while (app.tickDebt >= 1) {
     stepWorld(world);
+    if (app.parallel) stepWorld(app.parallel.world);
     app.tickDebt -= 1;
     done++;
     if ((done & 3) === 0 && performance.now() - start > budget) break;

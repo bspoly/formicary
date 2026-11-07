@@ -94,7 +94,7 @@ function upkeep(world, i, colony, nestTempScale, surfaceScale) {
   const layer = A.layer[i];
   if (layer === LAYER_HOME) return true;
 
-  let rate = p.metabolism * A.size[i];
+  let rate = p.metabolism * A.size[i] * colony.species.burn;
   if (A.caste[i] === QUEEN) rate *= QUEEN_METABOLISM;
   if (layer === LAYER_SURFACE) rate *= surfaceScale;
   else if (A.state[i] === S_DORMANT || colony.dormant) rate *= nestTempScale * p.dormancyMetabolism;

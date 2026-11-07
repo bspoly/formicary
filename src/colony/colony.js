@@ -51,6 +51,7 @@ export function createColony(world, id, speciesId, entrance, opts = {}) {
     deaths: new Int32Array(16),
     discoveries: {},
     genome: opts.genome ?? null,
+    parent: opts.parent ?? -1,
     name: opts.name ?? species.name,
     nest: null,
     home: null,
@@ -60,6 +61,19 @@ export function createColony(world, id, speciesId, entrance, opts = {}) {
   };
   return colony;
 }
+
+/**
+ * Daughter colonies smell close enough to home that they do not fight their parent, or each other.
+ * This is how supercolonies form in real invasive ants: nest-mate recognition stops marking the
+ * boundary, and one family can spread across a whole garden.
+ */
+export function rootOf(world, colony) {
+  let c = colony;
+  while (c.parent !== undefined && c.parent >= 0) c = world.colonies[c.parent];
+  return c.id;
+}
+
+export const areKin = (world, a, b) => a === b || rootOf(world, a) === rootOf(world, b);
 
 /** Total food currently held by a colony, in every form it can take. */
 export function colonyFoodHeld(world, colony) {

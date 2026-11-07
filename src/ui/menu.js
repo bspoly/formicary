@@ -1,9 +1,85 @@
 // The opening screen: new game, campaign, terrarium, and loading.
 import { SCENARIOS } from '../data/campaign.js';
+import { DESIGN_TRAITS, SPECIES, designSpecies } from '../data/species.js';
 import { byId, clear, el } from './dom.js';
 
 function randomSeed() {
   return Math.floor(Math.random() * 1000000);
+}
+
+/** Sliders for each trait. The metabolism figure updates live, which is the point of the thing. */
+function speciesEditor(app, seed, fail) {
+  const choices = {};
+  const cost = el('span', { class: 'note' });
+  const update = () => {
+    const d = designSpecies(choices);
+    cost.textContent = `Every ant will burn food at ${Math.round(d.burn * 100)}% of the usual rate.`;
+  };
+  const rows = DESIGN_TRAITS.map((t) => {
+    const out = el('span', {}, '');
+    const input = el('input', {
+      type: 'range',
+      min: String(t.min),
+      max: String(t.max),
+      step: '0.05',
+      value: String(SPECIES.player[t.key]),
+      'aria-label': t.label,
+      on: {
+        input: (e) => {
+          choices[t.key] = Number(e.target.value);
+          out.textContent = e.target.value;
+          update();
+        },
+      },
+    });
+    out.textContent = String(SPECIES.player[t.key]);
+    return el(
+      'div',
+      { class: 'slider', title: t.text },
+      el('label', {}, el('span', {}, t.label), out),
+      input,
+    );
+  });
+  const name = el('input', {
+    type: 'text',
+    placeholder: 'Name your species',
+    'aria-label': 'Species name',
+    maxLength: 40,
+  });
+  update();
+  return el(
+    'details',
+    {},
+    el(
+      'summary',
+      { style: { cursor: 'pointer' } },
+      'Choose its traits. Every advantage has a cost.',
+    ),
+    el('div', { class: 'row', style: { margin: '6px 0' } }, name),
+    ...rows,
+    el(
+      'div',
+      { class: 'row' },
+      cost,
+      el(
+        'button',
+        {
+          'data-start': 'designed',
+          on: {
+            click: () =>
+              app
+                .newGame({
+                  seed: seed(),
+                  mode: 'sandbox',
+                  species: { ...choices, name: name.value },
+                })
+                .catch(fail),
+          },
+        },
+        'Found this colony',
+      ),
+    ),
+  );
 }
 
 export function buildMenu(app) {
@@ -91,6 +167,8 @@ export function buildMenu(app) {
         el('span', { class: 'note' }, 'Seed: the same number grows the same world.'),
         seedInput,
       ),
+      el('h2', {}, 'Design a species'),
+      speciesEditor(app, seed, fail),
       el('h2', {}, 'Scenarios'),
       el(
         'div',

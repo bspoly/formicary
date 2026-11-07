@@ -33,6 +33,7 @@ import { logHistory } from './pool.js';
 import { anyNeighbour } from './spatial.js';
 import { deposit } from '../pheromone/field.js';
 import { rand } from '../sim/rng.js';
+import { areKin } from '../colony/colony.js';
 import { foundDaughterColony } from '../rivals/rivals.js';
 
 const SCENT_OF_DEATH_MIN = 0.1;
@@ -271,6 +272,8 @@ export function contactCheck(world, i) {
   const prob = fights ? 1 : species.aggression;
   anyNeighbour(world, i, FIGHT_RANGE, (j) => {
     if (A.colony[j] === colonyId) return false;
+    if (world.hasKin && areKin(world, world.colonies[colonyId], world.colonies[A.colony[j]]))
+      return false;
     if (A.caste[j] !== SOLDIER && A.state[j] === S_FLEE && !fights) return false;
     if (rand(world.rng) < prob) {
       releaseSpecial(world, i);

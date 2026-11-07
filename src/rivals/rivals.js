@@ -16,7 +16,7 @@ import { RIVAL_SPECIES } from '../data/species.js';
 import { spawnAdult } from '../ants/spawn.js';
 import { killAnt } from '../ants/death.js';
 import { computeStimuli } from '../ants/tasks.js';
-import { createColony } from '../colony/colony.js';
+import { areKin, createColony } from '../colony/colony.js';
 import { createGenome } from '../colony/genetics.js';
 import { chance, pick, rand } from '../sim/rng.js';
 import { seasonOf } from '../sim/time.js';
@@ -43,6 +43,8 @@ const RAID_BASE_INCLINATION = 0.15;
 const RIVAL_GROWTH_DAYS = 160;
 const HOME_HEAL_PER_DAY = 0.05;
 const MIN_RIVAL_DISTANCE = 75;
+const BIVOUAC_DAYS = 6;
+const BIVOUAC_MIN_DISTANCE = 40;
 const SOLDIER_SHARE = 0.1;
 const GARDEN_RATE = 0.002;
 const GARDEN_YIELD = 0.85;
@@ -131,7 +133,7 @@ function chooseRaidTarget(world, colony) {
   let best = null;
   let bestD = Infinity;
   for (const c of world.colonies) {
-    if (c === colony || c.extinct) continue;
+    if (c === colony || c.extinct || areKin(world, c, colony)) continue;
     const e = c.entrances[0];
     const d = Math.hypot(e.x - home.x, e.y - home.y);
     if (d < bestD) {
@@ -155,7 +157,32 @@ function raidPartySize(adults, target) {
   );
 }
 
+/** An army ant colony has no nest, only a bivouac, and every few days the whole of it moves on. */
+function moveBivouac(world, colony) {
+  const avoid = world.colonies.filter((c) => c !== colony && !c.extinct).map((c) => c.entrances[0]);
+  const site = chooseNestSite(world, avoid, BIVOUAC_MIN_DISTANCE);
+  colony.entrances[0].x = site.x;
+  colony.entrances[0].y = site.y;
+  const A = world.ants;
+  for (let i = 0; i < A.top; i++) {
+    if (A.alive[i] && A.colony[i] === colony.id) {
+      A.homeX[i] = site.x;
+      A.homeY[i] = site.y;
+    }
+  }
+  world.chronicleEvents.push({
+    type: 'bivouacMoved',
+    colony: colony.id,
+    x: site.x,
+    y: site.y,
+    tick: world.tick,
+  });
+}
+
 function dailyDecisions(world, colony) {
+  if (colony.species.nomad && Math.floor(world.tick / TICKS_PER_DAY) % BIVOUAC_DAYS === 0) {
+    moveBivouac(world, colony);
+  }
   const p = world.params;
   const c = colony.counts;
   const adults = c.workers + c.soldiers;
@@ -176,7 +203,7 @@ function dailyDecisions(world, colony) {
   if (
     !colony.raid &&
     warm &&
-    day >= RAID_FIRST_DAY &&
+    day >= (colony.raidsFrom ?? RAID_FIRST_DAY) &&
     adults > MIN_RAID_WORKERS &&
     chance(world.rng, raidChance)
   ) {
@@ -216,7 +243,7 @@ export function stepRival(world, colony) {
   const dt = NEED_INTERVAL;
   const winter = seasonOf(world.tick) === WINTER;
   const scale = winter ? p.dormancyMetabolism : 1;
-  const need = adults * p.metabolism * colony.species.size * scale * dt;
+  const need = adults * p.metabolism * colony.species.size * colony.species.burn * scale * dt;
   const eaten = Math.min(need, colony.stores.dry);
   colony.stores.dry -= eaten;
   colony.ledger.metabolised += eaten;
@@ -276,7 +303,11 @@ export function foundDaughterColony(world, parent, x, y) {
     parent: parent.id,
     name: `Daughter of the ${parent.species.name}`,
   });
-  if (colony) colony.species = { ...colony.species, maxPopulation: 400, polygyne: false };
+  if (colony) {
+    colony.species = { ...colony.species, maxPopulation: 400, polygyne: false };
+    colony.speciesOverrides = { ...parent.speciesOverrides, maxPopulation: 400, polygyne: false };
+    world.hasKin = true;
+  }
   return colony;
 }
 

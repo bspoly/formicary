@@ -15,6 +15,7 @@ import {
   SURFACE_W,
   WORKER,
 } from '../data/constants.js';
+import { designSpecies } from '../data/species.js';
 import { defaultParams } from '../data/tunables.js';
 import { rebuildNav } from '../nest/nest.js';
 import {
@@ -93,6 +94,12 @@ export function createWorld(opts = {}) {
     genome: createGenome(world.rng),
     name: opts.colonyName ?? 'The Colony',
   });
+  if (opts.species) {
+    // Kept on the colony by itself, so that a save can rebuild the species from the table and this.
+    colony.speciesOverrides = designSpecies(opts.species);
+    colony.species = { ...colony.species, ...colony.speciesOverrides };
+    if (colony.speciesOverrides.name) colony.name = colony.speciesOverrides.name;
+  }
   initColonyStats(colony);
   colony.queenSignal = 1;
   colony.digNeed = 0;

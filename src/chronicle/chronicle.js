@@ -275,6 +275,10 @@ const HANDLERS = {
     const target = world.colonies[e.target];
     if (target) say(world, 'warEnded', { name: target.species.name, fell: target.extinct });
   },
+  bivouacMoved(world, e) {
+    if (!tooSoon(world, 'bivouac', 5))
+      say(world, 'bivouacMoved', { dir: place(world, e.x, e.y).dir });
+  },
   supersedure(world, e) {
     if (e.colony === 0) say(world, 'supersedure', {}, true);
   },

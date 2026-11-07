@@ -65,6 +65,16 @@ export const FOOD_TYPES = {
     amount: [12, 30],
     radius: 3,
   },
+  sugar: {
+    name: 'spilled sugar',
+    load: L_WET,
+    quality: 2,
+    carry: 'single',
+    spoil: 0.09,
+    regen: 0,
+    amount: [40, 110],
+    radius: 3,
+  },
   scraps: {
     name: 'human scraps',
     load: L_WET,

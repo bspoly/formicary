@@ -335,8 +335,19 @@ export function refreshPanel(app, force) {
   const scroll = panel.scrollTop;
   clear(panel);
   if (app.tab === 'colony') colonyPanel(panel, app);
-  else if (app.tab === 'charts') renderChartsPanel(panel, app.world, app.compare);
-  else if (app.tab === 'chronicle') {
+  else if (app.tab === 'charts') {
+    const compare = app.parallel
+      ? { name: app.parallel.name, history: app.parallel.world.stats.history }
+      : app.compare;
+    panel.append(
+      el(
+        'button',
+        { on: { click: () => (app.parallel ? app.stopParallel() : app.startParallel()) } },
+        app.parallel ? 'Stop the parallel colony' : 'Start a parallel colony from here',
+      ),
+    );
+    renderChartsPanel(panel, app.world, compare);
+  } else if (app.tab === 'chronicle') {
     chroniclePanel(panel, app);
     app.chronicleSeen = app.world.chronicle.entries.length;
   } else if (app.tab === 'book') bookPanel(panel, app);

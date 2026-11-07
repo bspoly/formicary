@@ -1,4 +1,5 @@
 // Simulates one seeded colony and summarises it. Used by the viability and sweep tools.
+import { createScenarioWorld } from '../../src/player/campaign.js';
 import { createWorld } from '../../src/sim/world.js';
 import { stepWorld } from '../../src/sim/step.js';
 import { ledgerImbalance } from '../../src/colony/colony.js';
@@ -19,8 +20,8 @@ export function checkHealth(world) {
 }
 
 /** Runs a colony and returns a summary. `opts` are passed to createWorld. */
-export function simulate({ seed, years = 3, opts = {} }) {
-  const world = createWorld({ seed, ...opts });
+export function simulate({ seed, years = 3, opts = {}, scenario }) {
+  const world = scenario ? createScenarioWorld(scenario, seed) : createWorld({ seed, ...opts });
   const days = Math.round(years * DAYS_PER_YEAR);
   const t0 = performance.now();
   let error = null;

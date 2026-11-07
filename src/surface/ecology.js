@@ -23,6 +23,8 @@ const SPAWN_RATES = {
   scraps: [0.08, 0.14, 0.08, 0.02],
 };
 const MAX_RESOURCES = 160;
+const SUGAR_DAILY_CHANCE = 0.35;
+const SCRAPS_DAILY_CHANCE = 0.25;
 const FLOWER_PATCHES_PER_BED = 3;
 const NECTAR_SEASONS = [true, true, false, false];
 const HERD_START = 12;
@@ -152,6 +154,11 @@ function dailySpawn(world) {
     }
   }
   if (season === SPRING) reviveFlowers(world);
+  if (world.humanGarden) {
+    // People drop things. Only near the path, and rich enough to be worth dying for.
+    if (rand(world.rng) < SUGAR_DAILY_CHANCE) spawn(world, 'sugar', TR_PATH);
+    if (rand(world.rng) < SCRAPS_DAILY_CHANCE) spawn(world, 'scraps', TR_PATH);
+  }
   stepAphids(world);
 }
 

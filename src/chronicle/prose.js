@@ -188,6 +188,10 @@ const T = {
     'The parties sent against the {name}s have come home.',
     'The fighting with the {name}s has died down, and the colony has gone back to its work.',
   ],
+  bivouacMoved: [
+    'The army ants have moved their bivouac, and now hang somewhere to the {dir}.',
+    'A river of army ants crossed the garden overnight. They are to the {dir} now.',
+  ],
   supersedure: [
     'The old queen is failing, and her scent has thinned. The workers have accepted a daughter in her place.',
     'A young queen is laying alongside the old one now. The colony has chosen its next generation.',

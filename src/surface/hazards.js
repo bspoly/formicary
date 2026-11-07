@@ -21,6 +21,8 @@ import { addResource } from './resources.js';
 
 /** Quiet time at the start of the game, so a foundress has a chance to get going. */
 const GRACE_DAYS = 8;
+const GARDENER_DAILY_CHANCE = 0.3;
+const GARDENER_JOBS = ['pesticide', 'foot', 'hose', 'mower'];
 const NEAR_HOME_MAX = 0.7;
 const NOTICED_AT = 250;
 const ALARM_ON_KILL = 6;
@@ -107,8 +109,18 @@ function hazardSpot(world) {
   return null;
 }
 
+/** A gardener with opinions about ants, for scenarios set in a tended garden. */
+function gardenerRoutine(world) {
+  if (!world.humanGarden || rand(world.rng) >= GARDENER_DAILY_CHANCE) return;
+  const spot = hazardSpot(world);
+  if (!spot) return;
+  const job = GARDENER_JOBS[Math.floor(rand(world.rng) * GARDENER_JOBS.length)];
+  spawnHazard(world, job, spot.x, spot.y);
+}
+
 function dailySpawn(world) {
   if (world.tick < GRACE_DAYS * TICKS_PER_DAY) return;
+  gardenerRoutine(world);
   const season = seasonOf(world.tick);
   const rate = world.params.hazardRate;
   for (const key of HAZARD_KEYS) {

@@ -381,6 +381,47 @@ try {
   await page.click('[data-tab="goals"]');
   await wait(page, 400);
   await shot(page, '21-scenario-goals');
+
+  // A designed species, then a parallel colony running beside it.
+  await page.click('button:has-text("Menu")');
+  await wait(page);
+  await page.click('summary:has-text("Choose its traits")');
+  await page.locator('input[aria-label="Speed"]').fill('1.4');
+  await page.fill('input[aria-label="Species name"]', 'Playtest racers');
+  await shot(page, '27-species-editor');
+  await page.click('[data-start="designed"]');
+  await page.waitForFunction(() => window.__formicary.world?.colonies[0].species.designed, null, {
+    timeout: 60000,
+  });
+  const designed = await page.evaluate(() => window.__formicary.world.colonies[0].species);
+  if (designed.speed !== 1.4) errors.push(`designed speed was ${designed.speed}`);
+  if (!(designed.burn > 1)) errors.push(`designed burn was ${designed.burn}`);
+  await page.click('[data-tab="charts"]');
+  await wait(page, 300);
+  await advance(page, 600);
+  await page.click('button:has-text("Start a parallel colony")');
+  await wait(page, 300);
+  await advance(page, 600 * 3);
+  const gap = await page.evaluate(() => {
+    const a = window.__formicary;
+    return a.parallel.world.tick - a.world.tick;
+  });
+  if (gap !== 0) errors.push(`the parallel colony drifted by ${gap} ticks`);
+  await wait(page, 500);
+  await shot(page, '28-parallel-colony');
+  await page.click('button:has-text("Stop the parallel colony")');
+  await wait(page, 300);
+
+  // The swarm, up close and running.
+  await page.click('button:has-text("Menu")');
+  await wait(page);
+  await page.click('[data-start="swarm"]');
+  await page.waitForFunction(() => window.__formicary.world?.scenario?.id === 'swarm', null, {
+    timeout: 60000,
+  });
+  await advance(page, 600 * 5);
+  await wait(page, 500);
+  await shot(page, '29-swarm');
 } catch (e) {
   // A failed step should leave a picture of what the page looked like at the time.
   await page.screenshot({ path: join(OUT, 'failure.png') });

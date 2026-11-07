@@ -32,6 +32,7 @@ import { takeFromResource } from '../surface/resources.js';
 import { enterNest } from './nestAnt.js';
 import { chooseDeparture, reportSite } from './recruitment.js';
 import { reconsiderTask } from './tasks.js';
+import { areKin } from '../colony/colony.js';
 import { joinGroupCarry, tryBridge, tryStartTandem } from './surfaceAnt.js';
 
 /** Within this range an ant can see or feel the entrance and walks straight in. */
@@ -228,6 +229,7 @@ function respectTerritory(world, i, colony, cell) {
   let foreign = 0;
   for (const other of world.colonies) {
     if (other === colony || other.extinct) continue;
+    if (world.hasKin && areKin(world, colony, other)) continue;
     const v = other.fields.identity.a[cell];
     if (v > foreign) foreign = v;
   }

@@ -19,6 +19,7 @@
     "playtest": "npm run build && node tools/playtest.js",
     "bench": "node tools/bench.js",
     "longrun": "node tools/longrun.js",
+    "stretch": "node tools/stretch.js",
     "docs:tunables": "node tools/tunables-doc.js"
   },
   "devDependencies": {

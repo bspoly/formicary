@@ -32,6 +32,7 @@ const rng = (a, b) => {
 /** Each kind's overall colour, for when a pile is only a few pixels across. */
 const FAR_COLOURS = {
   seed: '#c49c60',
+  sugar: '#f4f0e6',
   insect: '#3a3022',
   fruit: '#b23d33',
   nectar: '#f3c7da',
@@ -159,6 +160,16 @@ export function drawResource(ctx, r, zoom, tick) {
         ctx.ellipse(0, 0, zoom * 0.75, zoom * 0.34, 0, 0, 6.3);
         ctx.fill();
         ctx.restore();
+      }
+      break;
+    }
+    case 'sugar': {
+      const count = Math.round(8 + load * 40);
+      for (let k = 0; k < count; k++) {
+        const a = rng(k, r.id) * 6.28;
+        const d = rng(k + 4, r.id) * size * 1.2;
+        ctx.fillStyle = k % 3 ? '#f7f3e8' : '#e6e0cf';
+        ctx.fillRect(Math.cos(a) * d, Math.sin(a) * d, zoom * 0.3, zoom * 0.3);
       }
       break;
     }

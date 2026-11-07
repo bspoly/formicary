@@ -38,13 +38,14 @@ export function createScenarioWorld(id, seed = 1) {
       if (x > 8 && y > 8 && x < s.w - 8 && y < s.h - 8 && !s.block[y * s.w + x]) site = { x, y };
     }
     world.flags.rivals = true;
-    addRivalColony(
+    const rival = addRivalColony(
       world,
       setup.rivalSpecies,
       site ?? { x: 20, y: 20 },
       setup.rivalWorkers,
       setup.rivalWorkers,
     );
+    if (setup.raidsFrom !== undefined) rival.raidsFrom = setup.raidsFrom;
   }
   if (setup.lowNest) {
     const s = world.surface;
@@ -56,6 +57,7 @@ export function createScenarioWorld(id, seed = 1) {
     }
   }
   if (setup.humanGarden) {
+    world.humanGarden = true;
     for (let k = 0; k < SPILLS; k++) {
       const x = 12 + rand(world.rng) * (world.surface.w - 24);
       const y = 12 + rand(world.rng) * (world.surface.h - 24);
