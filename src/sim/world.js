@@ -7,13 +7,13 @@ import { createGenome } from '../colony/genetics.js';
 import {
   LAYER_NEST,
   MAX_ANTS,
-  MAX_RIVALS,
   QUEEN,
   SAVE_VERSION,
   SOLDIER,
   SURFACE_H,
   SURFACE_W,
   WORKER,
+  rivalCapFor,
 } from '../data/constants.js';
 import { designSpecies } from '../data/species.js';
 import { defaultParams } from '../data/tunables.js';
@@ -36,6 +36,7 @@ import { createStats } from './stats.js';
 import { createChronicle } from '../chronicle/chronicle.js';
 import { updateCounts } from '../colony/demographics.js';
 
+const FLAT_ELEVATION = 0.6;
 const FOUNDING_RESERVES = 18;
 const ESTABLISHED_FOOD_PER_ANT = 1.1;
 const SOLDIER_START_SHARE = 0.08;
@@ -85,6 +86,8 @@ export function createWorld(opts = {}) {
     diseasePresent: false,
     cache: { resDirty: true },
   };
+  // Bare test ground is dry, level and fit to nest on.
+  if (opts.flat) world.surface.elevation.fill(FLAT_ELEVATION);
   const features = opts.flat ? { beds: [] } : generateTerrain(world);
   world.features = features;
 
@@ -155,7 +158,7 @@ export function createWorld(opts = {}) {
   for (const f of opts.foods ?? [])
     addResource(world, f.kind ?? 'seed', f.x, f.y, f.amount ?? 200, f);
   const rivals = opts.rivals ?? 2;
-  if (world.flags.rivals && rivals > 0) placeRivals(world, Math.min(rivals, MAX_RIVALS));
+  if (world.flags.rivals && rivals > 0) placeRivals(world, Math.min(rivals, rivalCapFor(w, h)));
   updateCounts(world);
   return world;
 }

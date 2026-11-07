@@ -18,6 +18,7 @@ const SOURCE_NEWS_DAYS = 9;
 const LOST_TRAIL_DAYS_WORTH_TELLING = 6;
 const LOSSES_WORTH_TELLING = 15;
 const SIMILAR_WINDOW_DAYS = 3;
+const NO_ROOM_REPEAT_DAYS = 30;
 const FROZEN_BELOW = 1;
 
 export function createChronicle(rng) {
@@ -244,6 +245,9 @@ const HANDLERS = {
     if (e.parent === 0) say(world, 'daughterColony', { dir: place(world, e.x, e.y).dir }, true);
     else if (world.tick > 0)
       say(world, 'rivalFounded', { name: s.name, dir: place(world, e.x, e.y).dir });
+  },
+  noRoomForQueen(world) {
+    if (!tooSoon(world, 'noRoom', NO_ROOM_REPEAT_DAYS)) say(world, 'noRoomForQueen', {});
   },
   rivalFell(world, e) {
     const s = SPECIES[e.speciesId];

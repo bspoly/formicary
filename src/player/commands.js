@@ -1,6 +1,7 @@
 // Player tools. Each is a command applied at the start of a tick, with every value validated.
 // A tool can change the chemical landscape, the population policy, or the nest plan. It can never
 // move an ant, assign a job, or create stored food. Bad input is ignored, never fatal.
+import { areKin } from '../colony/colony.js';
 import {
   BLOCK_WATER,
   CH_NURSERY,
@@ -299,7 +300,7 @@ function declareWar(world, c) {
     return true;
   }
   const target = world.colonies[c.target];
-  if (!target || target === colony || target.extinct) return false;
+  if (!target || target === colony || target.extinct || areKin(world, colony, target)) return false;
   const adults = colony.counts.workers + colony.counts.soldiers;
   colony.policy.warTarget = target.id;
   colony.raid = {

@@ -527,6 +527,35 @@ try {
   if (params.winterSeverity !== 1.3) errors.push('the world preset did not reach the new colony');
   await page.evaluate(() => window.__formicary.setPref('world', { preset: 'standard', rivals: 2 }));
 
+  // A bigger map: it opens, the minimap shows, and clicking the minimap moves the view.
+  await page.click('button:has-text("Menu")');
+  await wait(page);
+  await page.selectOption('[data-world="map"]', 'large');
+  await shot(page, '33-map-options');
+  await page.click('[data-start="established"]');
+  await page.waitForFunction(() => window.__formicary.world?.surface.w === 512, null, {
+    timeout: 60000,
+  });
+  await advance(page, 600);
+  await wait(page, 500);
+  if (!(await page.isVisible('#minimap'))) errors.push('no minimap on a large map');
+  const camBefore = await page.evaluate(() => ({ ...window.__formicary.renderer.camS }));
+  const mini = await page.locator('#minimap').boundingBox();
+  await page.mouse.click(mini.x + mini.width - 12, mini.y + mini.height - 12);
+  await wait(page, 300);
+  const camAfter = await page.evaluate(() => ({ ...window.__formicary.renderer.camS }));
+  if (camBefore.x === camAfter.x && camBefore.y === camAfter.y)
+    errors.push('clicking the minimap did not move the view');
+  await shot(page, '34-large-map');
+  await page.evaluate(() => {
+    window.__formicary.renderer.camS.z = 1;
+  });
+  await wait(page, 400);
+  await shot(page, '35-large-map-whole');
+  await page.click('button:has-text("Menu")');
+  await wait(page);
+  await page.selectOption('[data-world="map"]', 'standard');
+
   // The swarm, up close and running.
   await page.click('button:has-text("Menu")');
   await wait(page);

@@ -152,6 +152,12 @@ function fill(app) {
         ),
         el('div', { class: 'note' }, 'Press U at any time to hide it or bring it back.'),
       ),
+      checkRow(
+        app,
+        'minimap',
+        'Minimap',
+        'Shown on Large and Huge maps. Click or drag on it to move the view.',
+      ),
       el('h2', {}, 'Sound'),
       volumeRow(app),
       checkRow(app, 'muted', 'Mute', 'The same as the sound button in the top bar.'),

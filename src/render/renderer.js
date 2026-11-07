@@ -1,5 +1,7 @@
 // The renderer. Reads the world, never writes to it. Two views share the same ant-drawing code.
 import {
+  SURFACE_H,
+  SURFACE_W,
   CH_FUNGUS,
   CH_GRAVE,
   CH_NURSERY,
@@ -25,6 +27,7 @@ import { drawHazard, drawResource } from './sprites.js';
 import { makeGrainTile, renderSoil, renderTerrain } from './textures.js';
 
 const TERRAIN_SCALE = 6;
+const TERRAIN_MAX_PIXELS = 3072;
 const NEST_ANT_SCALE = 0.72;
 const PLAIN_BELOW_FPS = 42;
 const FANCY_ABOVE_FPS = 57;
@@ -81,9 +84,14 @@ export function createRenderer(canvas) {
   };
 }
 
+/** Big maps get a coarser ground picture, because the detail costs time and memory by the square. */
+const terrainScaleFor = (surface) =>
+  Math.min(TERRAIN_SCALE, Math.floor(TERRAIN_MAX_PIXELS / Math.max(surface.w, surface.h)));
+
 /** Rebuilds the static textures for a new world. Expensive, so only on new game or load. */
 export function attachWorld(r, world) {
-  r.terrain = makeMips(renderTerrain(world.surface, TERRAIN_SCALE), TERRAIN_SCALE);
+  const scale = terrainScaleFor(world.surface);
+  r.terrain = makeMips(renderTerrain(world.surface, scale), scale);
   r.terrainWorld = world;
   r.terrainBarrierStamp = 0;
   const colony = world.colonies[0];
@@ -98,7 +106,8 @@ export function attachWorld(r, world) {
   const e = colony.entrances[0];
   r.camS.x = e.x;
   r.camS.y = e.y;
-  const fit = Math.max(r.width / world.surface.w, r.height / world.surface.h);
+  // The opening view shows the same stretch of ground on every map. A bigger one is just further to go.
+  const fit = Math.max(r.width / SURFACE_W, r.height / SURFACE_H);
   r.camS.z = Math.max(4, fit * 1.2);
   if (colony.nest) {
     r.camN.x = colony.nest.entrances[0].nx;

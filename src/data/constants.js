@@ -23,6 +23,14 @@ export const NEST_H = 100;
 export const MAX_ANTS = 32768;
 export const MAX_BROOD = 16384;
 export const MAX_RIVALS = 4;
+/** An ant's colony is stored in one byte, so this many colonies can ever exist in one world. */
+export const MAX_COLONIES_EVER = 250;
+
+/** How many times the area of a standard map this one is. Smaller maps keep the standard limits. */
+export const areaScaleOf = (w, h) => Math.max(1, (w * h) / (SURFACE_W * SURFACE_H));
+
+/** Living rivals a map can hold. It follows the map's width, not its area, to limit memory. */
+export const rivalCapFor = (w, h) => Math.round(MAX_RIVALS * Math.sqrt(areaScaleOf(w, h)));
 
 // Grids
 export const CHUNK = 16;

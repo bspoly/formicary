@@ -1,5 +1,6 @@
 // The tabbed side panel: dashboard, charts, chronicle, encyclopedia, goals and saves.
 import { ACHIEVEMENTS, DISCOVERIES, scenarioById } from '../data/campaign.js';
+import { areKin } from '../colony/colony.js';
 import { T_DIG, T_FORAGE, T_GUARD, T_NURSE, TASK_NAMES } from '../data/constants.js';
 import { issue } from '../player/commands.js';
 import { renderChartsPanel } from './charts.js';
@@ -90,7 +91,8 @@ function colonyPanel(panel, app) {
     ),
     el('h4', {}, 'War'),
   );
-  const rivals = w.colonies.slice(1).filter((c) => !c.extinct);
+  // Daughters are family. They will not fight, so they cannot be a target.
+  const rivals = w.colonies.slice(1).filter((c) => !c.extinct && !areKin(w, w.colonies[0], c));
   if (!rivals.length) panel.append(el('p', { class: 'note' }, 'No rival colonies nearby.'));
   else {
     panel.append(

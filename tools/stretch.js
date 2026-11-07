@@ -44,6 +44,21 @@ const CASES = [
     opts: worldOptionsFrom(choiceFromPreset('gentle')),
   },
   { id: 'harsh', text: 'World preset: Harsh', opts: worldOptionsFrom(choiceFromPreset('harsh')) },
+  {
+    id: 'large',
+    text: 'Map: Large, Standard world',
+    opts: worldOptionsFrom(choiceFromPreset('standard', 'large')),
+  },
+  {
+    id: 'huge',
+    text: 'Map: Huge, Standard world',
+    opts: worldOptionsFrom(choiceFromPreset('standard', 'huge')),
+  },
+  {
+    id: 'largeHarsh',
+    text: 'Map: Large, Harsh world',
+    opts: worldOptionsFrom(choiceFromPreset('harsh', 'large')),
+  },
   { id: 'swarm', text: 'Scenario: the swarm (army ants)', scenario: 'swarm' },
   { id: 'humans', text: 'Scenario: living beside humans', scenario: 'humans' },
   { id: 'raid', text: 'Scenario: the slave-makers', scenario: 'raid' },

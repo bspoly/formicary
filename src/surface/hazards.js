@@ -140,6 +140,7 @@ function applyStomp(world, h, t) {
     h.kills++;
   });
   for (const c of world.colonies) {
+    if (!c.fields) continue;
     washArea(c.fields.food, h.x, h.y, t.reach, FOOT_WASH);
     washArea(c.fields.home, h.x, h.y, t.reach, FOOT_WASH);
   }
@@ -307,6 +308,7 @@ function stepMower(world, h, t) {
   });
   if (world.tick % 4 === 0) {
     for (const c of world.colonies) {
+      if (!c.fields) continue;
       washArea(c.fields.food, h.x, h.y, MOWER_DAMAGE_RADIUS, 0.2);
       washArea(c.fields.home, h.x, h.y, MOWER_DAMAGE_RADIUS, 0.2);
     }

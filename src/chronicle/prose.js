@@ -167,6 +167,11 @@ const T = {
     'One of the young queens survived the flight. A daughter colony has started to the {dir}.',
     'A new nest to the {dir} smells nearly like home: a daughter of this colony.',
   ],
+  noRoomForQueen: [
+    'A young queen came down safely, but this garden has no room for another colony. She did not last long.',
+    "Another queen landed with nowhere left to dig. Every spot worth having is already somebody else's.",
+    'The flight went well, and still no new nest came of it. There is no room left out there.',
+  ],
   rivalFell: [
     'The {name}s to the {dir} are gone. Their entrance stands empty, and nobody goes near it.',
     'The {name} colony to the {dir} has fallen, to {how}.',

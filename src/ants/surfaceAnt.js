@@ -65,6 +65,9 @@ const RAFT_HEALTH_LOSS = 0.0012;
 const RAFT_ALONE_FACTOR = 3;
 const RAFT_SCAN = 8;
 const NUPTIAL_TICKS = 260;
+const NUPTIAL_MIN_TICKS = 30;
+const NUPTIAL_LAND_CHANCE = 0.025;
+const NUPTIAL_MARGIN = 4;
 const NUPTIAL_SPEED = 1.6;
 const GYNE_SURVIVAL = 0.2;
 const ISOLATE_RECOVERED = 0.12;
@@ -555,15 +558,23 @@ export function stepRaft(world, i) {
 export function stepNuptial(world, i) {
   const A = world.ants;
   A.timer[i]++;
-  A.x[i] += cosOf(A.h[i]) * NUPTIAL_SPEED;
-  A.y[i] += sinOf(A.h[i]) * NUPTIAL_SPEED;
   const s = world.surface;
-  const offMap = A.x[i] < 1 || A.y[i] < 1 || A.x[i] >= s.w - 1 || A.y[i] >= s.h - 1;
-  if (offMap) {
-    A.x[i] = Math.max(1, Math.min(s.w - 2, A.x[i]));
-    A.y[i] = Math.max(1, Math.min(s.h - 2, A.y[i]));
+  // A flight would outrun the map, and every queen would end up on its edge. So a flyer that nears
+  // the edge turns back, and comes down at some point along the way, as real queens do.
+  let nx = A.x[i] + cosOf(A.h[i]) * NUPTIAL_SPEED;
+  let ny = A.y[i] + sinOf(A.h[i]) * NUPTIAL_SPEED;
+  if (nx < NUPTIAL_MARGIN || nx >= s.w - NUPTIAL_MARGIN) {
+    A.h[i] = Math.PI - A.h[i];
+    nx = Math.max(NUPTIAL_MARGIN, Math.min(s.w - NUPTIAL_MARGIN - 1, nx));
   }
-  if (A.timer[i] > NUPTIAL_TICKS || offMap) {
+  if (ny < NUPTIAL_MARGIN || ny >= s.h - NUPTIAL_MARGIN) {
+    A.h[i] = -A.h[i];
+    ny = Math.max(NUPTIAL_MARGIN, Math.min(s.h - NUPTIAL_MARGIN - 1, ny));
+  }
+  A.x[i] = nx;
+  A.y[i] = ny;
+  const landing = A.timer[i] > NUPTIAL_MIN_TICKS && rand(world.rng) < NUPTIAL_LAND_CHANCE;
+  if (landing || A.timer[i] > NUPTIAL_TICKS) {
     if (A.caste[i] === GYNE && rand(world.rng) < GYNE_SURVIVAL)
       foundDaughterColony(world, colonyOf(world, i), A.x[i], A.y[i]);
     killAnt(world, i, D_FLIGHT);

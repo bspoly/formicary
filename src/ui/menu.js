@@ -4,17 +4,19 @@ import { DESIGN_TRAITS, SPECIES, designSpecies } from '../data/species.js';
 import { GROUP_ORDER, TUNABLES, defaultParams } from '../data/tunables.js';
 import {
   CUSTOM_PRESET,
+  MAP_SIZES,
   SLIDER_STEPS,
   WORLD_PRESETS,
   choiceFromPreset,
+  mapById,
   presetById,
+  rivalCapOfMap,
   sliderToValue,
   sweepWarning,
   tunableLabel,
   valueToSlider,
   worldOptionsFrom,
 } from '../data/worldOptions.js';
-import { MAX_RIVALS } from '../data/constants.js';
 import { byId, clear, el } from './dom.js';
 import { showSettings } from './settings.js';
 
@@ -71,7 +73,7 @@ function worldOptions(app) {
       on: {
         change: (e) => {
           if (e.target.value !== CUSTOM_PRESET)
-            app.setPref('world', choiceFromPreset(e.target.value));
+            app.setPref('world', choiceFromPreset(e.target.value, app.prefs.world.map));
           draw();
         },
       },
@@ -93,8 +95,28 @@ function worldOptions(app) {
       },
     },
   });
-  for (let k = 0; k <= MAX_RIVALS; k++)
-    rivalSel.append(el('option', { value: String(k) }, String(k)));
+  const mapNote = el('div', { class: 'note' });
+  const mapSel = el(
+    'select',
+    {
+      'aria-label': 'Map size',
+      'data-world': 'map',
+      on: {
+        change: (e) => {
+          const choice = app.prefs.world;
+          const map = e.target.value;
+          app.setPref(
+            'world',
+            choice.preset === CUSTOM_PRESET
+              ? { ...choice, map }
+              : choiceFromPreset(choice.preset, map),
+          );
+          draw();
+        },
+      },
+    },
+    MAP_SIZES.map((m) => el('option', { value: m.id }, `${m.label}, ${m.side} across`)),
+  );
   const advanced = el('div', {});
   const details = el(
     'details',
@@ -106,6 +128,11 @@ function worldOptions(app) {
   function draw() {
     const choice = app.prefs.world;
     presetSel.value = choice.preset;
+    mapSel.value = choice.map;
+    mapNote.textContent = mapById(choice.map).text;
+    clear(rivalSel);
+    for (let k = 0; k <= rivalCapOfMap(choice.map); k++)
+      rivalSel.append(el('option', { value: String(k) }, String(k)));
     rivalSel.value = String(choice.rivals);
     note.textContent =
       presetById(choice.preset)?.text ?? 'Your own world. Scenarios keep their own rules.';
@@ -114,7 +141,7 @@ function worldOptions(app) {
     const changed = () => {
       const params = {};
       for (const t of TUNABLES) if (values[t.key] !== t.def) params[t.key] = values[t.key];
-      app.setPref('world', { preset: CUSTOM_PRESET, rivals: app.prefs.world.rivals, params });
+      app.setPref('world', { ...app.prefs.world, preset: CUSTOM_PRESET, params });
       presetSel.value = CUSTOM_PRESET;
       note.textContent = 'Your own world. Scenarios keep their own rules.';
     };
@@ -135,6 +162,8 @@ function worldOptions(app) {
   box.append(
     el('div', { class: 'row' }, el('b', {}, 'World'), presetSel),
     note,
+    el('div', { class: 'row', style: { marginTop: '6px' } }, el('b', {}, 'Map size'), mapSel),
+    mapNote,
     el(
       'div',
       { class: 'row', style: { margin: '6px 0' } },

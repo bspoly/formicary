@@ -36,6 +36,7 @@ export const DEFAULT_PREFS = {
   lighting: 'steady',
   quality: 'auto',
   hints: true,
+  minimap: true,
   world: DEFAULT_WORLD_CHOICE,
 };
 
@@ -51,6 +52,7 @@ export function cleanPrefs(raw) {
     lighting: oneOf(LIGHTING_MODES, p.lighting, DEFAULT_PREFS.lighting),
     quality: oneOf(QUALITY_MODES, p.quality, DEFAULT_PREFS.quality),
     hints: p.hints !== false,
+    minimap: p.minimap !== false,
     world: cleanWorldChoice(p.world),
   };
 }

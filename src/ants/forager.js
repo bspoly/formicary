@@ -319,7 +319,7 @@ export function stepSearch(world, i) {
 
   const hx = A.homeX[i] - x;
   const hy = A.homeY[i] - y;
-  const reach = p.searchRadius * (scout ? SCOUT_RANGE : 1);
+  const reach = p.searchRadius * (scout ? SCOUT_RANGE : 1) * (colony.rangeScale ?? 1);
   // Only a lost ant gives up. An ant with a trail under its feet walks as far as the trail goes.
   if (!guided && (A.steps[i] > reach * SEARCH_LIMIT_FACTOR || hx * hx + hy * hy > reach * reach)) {
     A.state[i] = S_RETURN;

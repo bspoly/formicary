@@ -268,6 +268,18 @@
         color: var(--good);
         width: 14px;
       }
+      #minimap {
+        position: fixed;
+        left: 164px;
+        top: calc(var(--hud-h) + 16px);
+        width: 150px;
+        height: 150px;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        cursor: crosshair;
+        touch-action: none;
+        z-index: 3;
+      }
       #inspector {
         position: fixed;
         left: 164px;
@@ -422,6 +434,7 @@
       .noworld #side,
       .terrarium #hud,
       .terrarium #tools,
+      .terrarium #minimap,
       .terrarium #side,
       .terrarium #inspector,
       .terrarium #hint {
@@ -451,6 +464,12 @@
         }
       }
       @media (max-width: 760px) {
+        #minimap {
+          left: auto;
+          right: 8px;
+          width: 96px;
+          height: 96px;
+        }
         #tools {
           top: auto;
           bottom: 8px;
@@ -489,6 +508,7 @@
     <canvas id="game" aria-label="The colony"></canvas>
     <div id="hud"></div>
     <div id="tools"></div>
+    <canvas id="minimap" class="hidden" aria-label="Map of the garden"></canvas>
     <div id="side">
       <div id="tabs"></div>
       <div id="panel"></div>

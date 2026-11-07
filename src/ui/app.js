@@ -27,6 +27,7 @@ import { attachInput } from './input.js';
 import { renderInspector } from './inspector.js';
 import { buildMenu, showMenu } from './menu.js';
 import { renderHint, resetOnboarding } from './onboarding.js';
+import { attachMinimap, renderMinimap } from './minimap.js';
 import { buildPanels, refreshPanel } from './panels.js';
 import { applyPrefs, attachSettingsKeys, loadPrefs, setPref } from './settings.js';
 import { buildTools } from './tools.js';
@@ -114,6 +115,7 @@ export function startApp() {
   buildPanels(app);
   attachInput(app);
   attachSettingsKeys(app);
+  attachMinimap(app);
   applyPrefs(app);
 
   const resize = () =>
@@ -288,6 +290,7 @@ function frame(app, now) {
   if (now - app.lastHud > HUD_PERIOD_MS) {
     app.lastHud = now;
     renderHud(app);
+    renderMinimap(app);
     renderInspector(app);
     renderHint(app);
   }

@@ -3,7 +3,8 @@
 import {
   D_STARVE,
   LAYER_HOME,
-  MAX_RIVALS,
+  MAX_COLONIES_EVER,
+  rivalCapFor,
   NEED_INTERVAL,
   S_HOME,
   TICKS_PER_DAY,
@@ -20,7 +21,7 @@ import { areKin, createColony } from '../colony/colony.js';
 import { createGenome } from '../colony/genetics.js';
 import { chance, pick, rand } from '../sim/rng.js';
 import { seasonOf } from '../sim/time.js';
-import { chooseNestSite } from '../surface/terrain.js';
+import { chooseNestSite, nestSiteNear, searchForNestSite } from '../surface/terrain.js';
 
 const FOUNDING_STORE = 30;
 const FOUNDING_WORKERS = 18;
@@ -50,7 +51,14 @@ const GARDEN_RATE = 0.002;
 const GARDEN_YIELD = 0.85;
 const DAUGHTER_WORKERS = 6;
 const DAUGHTER_STORE = 12;
+const DAUGHTER_MAX_POPULATION = 400;
 const MIN_FOUNDING_SPACING = 40;
+
+/** Dead colonies stay on the list, since ids and family trees point at them, but take up no room. */
+const hasRoomForRival = (world) =>
+  world.colonies.length < MAX_COLONIES_EVER &&
+  world.colonies.filter((c) => c.id !== 0 && !c.extinct).length <
+    rivalCapFor(world.surface.w, world.surface.h);
 
 /** Adds a rival colony to the world. The colony's id is its index in world.colonies. */
 export function addRivalColony(
@@ -61,7 +69,7 @@ export function addRivalColony(
   store = FOUNDING_STORE,
   opts = {},
 ) {
-  if (world.colonies.length > MAX_RIVALS) return null;
+  if (!hasRoomForRival(world)) return null;
   const colony = createColony(world, world.colonies.length, speciesId, site, {
     abstractNest: true,
     genome: createGenome(world.rng),
@@ -116,6 +124,8 @@ function extinguish(world, colony, cause) {
   for (let i = 0; i < A.top; i++) {
     if (A.alive[i] && A.colony[i] === colony.id) killAnt(world, i, D_COMBAT);
   }
+  // With no ants left nothing can read these again, and a long game can see many colonies come and go.
+  colony.fields = null;
   world.chronicleEvents.push({
     type: 'rivalFell',
     colony: colony.id,
@@ -295,19 +305,29 @@ export function stepRival(world, colony) {
 
 /** A surviving young queen starts a daughter colony, if there is room on the map. */
 export function foundDaughterColony(world, parent, x, y) {
-  if (world.colonies.length > MAX_RIVALS) return null;
   const avoid = world.colonies.filter((c) => !c.extinct).map((c) => c.entrances[0]);
-  const near = avoid.some((a) => Math.hypot(a.x - x, a.y - y) < MIN_FOUNDING_SPACING);
-  const site = near ? chooseNestSite(world, avoid, MIN_FOUNDING_SPACING) : { x, y };
+  const site =
+    hasRoomForRival(world) &&
+    (nestSiteNear(world, x, y, avoid, MIN_FOUNDING_SPACING) ??
+      searchForNestSite(world, avoid, MIN_FOUNDING_SPACING));
+  if (!site) {
+    world.chronicleEvents.push({
+      type: 'noRoomForQueen',
+      colony: parent.id,
+      x,
+      y,
+      tick: world.tick,
+    });
+    return null;
+  }
   const colony = addRivalColony(world, parent.speciesId, site, DAUGHTER_WORKERS, DAUGHTER_STORE, {
     parent: parent.id,
     name: `Daughter of the ${parent.species.name}`,
   });
-  if (colony) {
-    colony.species = { ...colony.species, maxPopulation: 400, polygyne: false };
-    colony.speciesOverrides = { ...parent.speciesOverrides, maxPopulation: 400, polygyne: false };
-    world.hasKin = true;
-  }
+  const limits = { maxPopulation: DAUGHTER_MAX_POPULATION, polygyne: false };
+  colony.species = { ...colony.species, ...limits };
+  colony.speciesOverrides = { ...parent.speciesOverrides, ...limits };
+  world.hasKin = true;
   return colony;
 }
 

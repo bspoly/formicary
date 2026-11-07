@@ -192,7 +192,8 @@ function validateWorld(w) {
     if (!SPECIES[c.speciesId]) fail(`unknown species ${c.speciesId}`);
     if (!c.stores || !Number.isFinite(c.stores.dry) || !Number.isFinite(c.stores.wet))
       fail('bad stores');
-    if (!c.ledger || !c.counts || !c.fields) fail('colony missing parts');
+    // A dead colony gives up its chemistry, and only a dead one may.
+    if (!c.ledger || !c.counts || (!c.fields && !c.extinct)) fail('colony missing parts');
     if (!Array.isArray(c.entrances) || !c.entrances.length) fail('colony has no entrance');
   }
   for (let i = 0; i < A.top; i++) {

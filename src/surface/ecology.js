@@ -8,6 +8,7 @@ import {
   TR_LITTER,
   TR_PATH,
   WINTER,
+  areaScaleOf,
 } from '../data/constants.js';
 import { FOOD_TYPES } from '../data/food.js';
 import { rand, range } from '../sim/rng.js';
@@ -75,8 +76,10 @@ function makeRoom(world) {
   return true;
 }
 
+const areaOf = (world) => areaScaleOf(world.surface.w, world.surface.h);
+
 function spawn(world, kind, preferred) {
-  if (world.resources.length >= MAX_RESOURCES && !makeRoom(world)) return null;
+  if (world.resources.length >= MAX_RESOURCES * areaOf(world) && !makeRoom(world)) return null;
   const spot = findSpot(world, preferred);
   if (!spot) return null;
   const t = FOOD_TYPES[kind];
@@ -128,7 +131,8 @@ function stepAphids(world) {
     r.max = 6 + r.herd;
     if (r.herd < 1) r.regen = 0;
   }
-  if (herds < MAX_HERDS && rand(world.rng) < APHID_DAILY_CHANCE[season]) {
+  const area = areaOf(world);
+  if (herds < MAX_HERDS * area && rand(world.rng) < APHID_DAILY_CHANCE[season] * area) {
     const r = spawn(world, 'honeydew', TR_FLOWERS);
     if (r) {
       r.herd = HERD_START;
@@ -141,7 +145,7 @@ function dailySpawn(world) {
   const season = seasonOf(world.tick);
   const abundance = world.params.resourceAbundance;
   for (const kind in SPAWN_RATES) {
-    let expect = SPAWN_RATES[kind][season] * abundance;
+    let expect = SPAWN_RATES[kind][season] * abundance * areaOf(world);
     const preferred = kind === 'substrate' ? TR_LITTER : kind === 'scraps' ? TR_PATH : undefined;
     while (expect > 0) {
       if (rand(world.rng) < expect) spawn(world, kind, preferred);
@@ -176,8 +180,9 @@ export function seedEcology(world, features) {
       addResource(world, 'nectar', x, y, range(world.rng, 20, 40));
     }
   }
-  for (let k = 0; k < 14; k++) spawn(world, 'seed');
-  for (let k = 0; k < 3; k++) spawn(world, 'insect');
+  const area = areaOf(world);
+  for (let k = 0; k < 14 * area; k++) spawn(world, 'seed');
+  for (let k = 0; k < 3 * area; k++) spawn(world, 'insect');
 }
 
 export function stepEcology(world) {

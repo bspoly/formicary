@@ -25,6 +25,8 @@ import { rand, gauss } from '../sim/rng.js';
 import { seasonOf, daylight } from '../sim/time.js';
 import { logHistory } from './pool.js';
 
+const RANGE_GROWS_FROM = 500;
+const RANGE_GROWTH_PER_DOUBLING = 0.2;
 const MIN_THRESHOLD = 0.05;
 const MAX_THRESHOLD = 2;
 
@@ -97,7 +99,17 @@ export function surfaceWarmth(temp) {
 }
 
 /** Updates a colony's task stimuli from its demography and state. */
+/**
+ * How much further than a small colony's foragers a big colony's will go. Real colonies reach further
+ * as they grow, and pay for it in longer trips. Below the threshold nothing changes at all.
+ */
+export function forageRangeScale(adults) {
+  if (adults <= RANGE_GROWS_FROM) return 1;
+  return 1 + RANGE_GROWTH_PER_DOUBLING * Math.log2(adults / RANGE_GROWS_FROM);
+}
+
 export function computeStimuli(world, colony) {
+  colony.rangeScale = forageRangeScale(colony.counts.workers + colony.counts.soldiers);
   const p = world.params;
   const c = colony.counts;
   const s = colony.stimuli;

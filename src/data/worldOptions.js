@@ -1,6 +1,6 @@
 // The kind of world a new colony starts in. Everything here becomes ordinary world params, which are
 // saved with the colony, so the same seed and the same options always grow the same colony.
-import { MAX_RIVALS } from './constants.js';
+import { SURFACE_W, rivalCapFor } from './constants.js';
 import { SWEEP_RESULTS, SWEEP_SEEDS, SWEEP_YEARS } from './sweepResults.js';
 import { TUNABLES, defaultParams } from './tunables.js';
 
@@ -44,8 +44,36 @@ export const WORLD_PRESETS = [
   },
 ];
 
+/** Food and features keep the same density at every size, so a bigger map is more of the same world. */
+export const MAP_SIZES = [
+  {
+    id: 'standard',
+    label: 'Standard',
+    side: SURFACE_W,
+    text: 'A corner of a garden. Neighbours are close, and everything overlaps.',
+  },
+  {
+    id: 'large',
+    label: 'Large',
+    side: SURFACE_W * 2,
+    text: 'Four times the ground, with room for daughter colonies to spread.',
+  },
+  {
+    id: 'huge',
+    label: 'Huge',
+    side: SURFACE_W * 3,
+    text: 'Nine times the ground. Most of it stays unexplored for years, and it uses far more memory.',
+  },
+];
+
 export const CUSTOM_PRESET = 'custom';
-export const DEFAULT_WORLD_CHOICE = { preset: 'standard', rivals: 2, params: {} };
+export const DEFAULT_WORLD_CHOICE = { preset: 'standard', map: 'standard', rivals: 2, params: {} };
+
+export const mapById = (id) => MAP_SIZES.find((m) => m.id === id) ?? MAP_SIZES[0];
+export const rivalCapOfMap = (id) => {
+  const { side } = mapById(id);
+  return rivalCapFor(side, side);
+};
 
 /** Below this share of test colonies surviving, a setting earns a warning. 3 of 4 is mostly noise. */
 const WARN_BELOW_SURVIVAL = 0.75;
@@ -55,16 +83,20 @@ export const SLIDER_STEPS = 1000;
 
 export const presetById = (id) => WORLD_PRESETS.find((p) => p.id === id);
 
-export function choiceFromPreset(id) {
+/** A preset describes how crowded a world feels, so its neighbours scale with the map. */
+export function choiceFromPreset(id, map = DEFAULT_WORLD_CHOICE.map) {
   const p = presetById(id) ?? presetById(DEFAULT_WORLD_CHOICE.preset);
-  return { preset: p.id, rivals: p.rivals, params: { ...p.params } };
+  const m = mapById(map);
+  const rivals = Math.min(rivalCapOfMap(m.id), Math.round((p.rivals * m.side) / SURFACE_W));
+  return { preset: p.id, map: m.id, rivals, params: { ...p.params } };
 }
 
 export function cleanWorldChoice(raw) {
   const c = raw && typeof raw === 'object' ? raw : {};
   const custom = c.preset === CUSTOM_PRESET;
-  if (!custom && !presetById(c.preset)) return choiceFromPreset(DEFAULT_WORLD_CHOICE.preset);
-  const fallback = choiceFromPreset(custom ? DEFAULT_WORLD_CHOICE.preset : c.preset);
+  const map = mapById(c.map).id;
+  if (!custom && !presetById(c.preset)) return choiceFromPreset(DEFAULT_WORLD_CHOICE.preset, map);
+  const fallback = choiceFromPreset(custom ? DEFAULT_WORLD_CHOICE.preset : c.preset, map);
   const rivals = Number.isInteger(c.rivals) ? c.rivals : fallback.rivals;
   const params = {};
   if (custom && c.params && typeof c.params === 'object') {
@@ -73,7 +105,8 @@ export function cleanWorldChoice(raw) {
   }
   return {
     preset: custom ? CUSTOM_PRESET : c.preset,
-    rivals: Math.min(MAX_RIVALS, Math.max(0, rivals)),
+    map,
+    rivals: Math.min(rivalCapOfMap(map), Math.max(0, rivals)),
     params: custom ? params : fallback.params,
   };
 }
@@ -81,7 +114,8 @@ export function cleanWorldChoice(raw) {
 /** What createWorld needs from a choice. */
 export function worldOptionsFrom(choice) {
   const c = cleanWorldChoice(choice);
-  return { rivals: c.rivals, params: { ...c.params } };
+  const { side } = mapById(c.map);
+  return { rivals: c.rivals, params: { ...c.params }, w: side, h: side };
 }
 
 const isLogScale = (t) => t.min > 0 && t.max / t.min > LOG_RANGE_RATIO;

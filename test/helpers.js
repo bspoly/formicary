@@ -1,4 +1,5 @@
 // Shared setup for colony tests: a flat, calm world with food on the ground.
+import { S_NUPTIAL } from '../src/data/constants.js';
 import { createWorld } from '../src/sim/world.js';
 
 export function calmWorld({
@@ -48,7 +49,10 @@ export function checkInvariants(world, assert) {
     if (layer === 0) {
       const c = (A.y[i] | 0) * s.w + (A.x[i] | 0);
       assert.ok(A.x[i] >= 0 && A.y[i] >= 0 && A.x[i] < s.w && A.y[i] < s.h, `ant ${i} on map`);
-      assert.equal(s.block[c] & 1, 0, `ant ${i} state ${A.state[i]} not in solid`);
+      // A flyer is above the ground, and may cross a wall.
+      if (A.state[i] !== S_NUPTIAL) {
+        assert.equal(s.block[c] & 1, 0, `ant ${i} state ${A.state[i]} not in solid`);
+      }
     } else if (layer === 1) {
       const nest = world.colonies[A.colony[i]].nest;
       const c = (A.y[i] | 0) * nest.w + (A.x[i] | 0);
