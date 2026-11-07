@@ -614,6 +614,23 @@ try {
   await advance(page, 600 * 5);
   await wait(page, 500);
   await shot(page, '29-swarm');
+  const strip = await page.locator('#goal').textContent();
+  if (!strip.includes('Day') || !strip.includes('170')) errors.push(`goal strip said: ${strip}`);
+  if (await page.isVisible('[data-tool="food"]'))
+    errors.push('Place food is offered in a scenario');
+  await page.evaluate(() => {
+    const a = window.__formicary;
+    a.world.tick = 31 * 600;
+    for (let k = 0; k < 130; k++) a.step();
+  });
+  await wait(page, 500);
+  await page.click('[data-tab="goals"]');
+  await wait(page, 300);
+  await shot(page, '37-scenario-ended');
+  const goalsText = await page.locator('#panel').textContent();
+  const swarmStatus = await page.evaluate(() => window.__formicary.world.scenario.status);
+  if (swarmStatus === 'lost' && !goalsText.includes('Next time'))
+    errors.push('a lost scenario gave no hint');
 } catch (e) {
   // A failed step should leave a picture of what the page looked like at the time.
   await page.screenshot({ path: join(OUT, 'failure.png') });

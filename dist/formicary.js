@@ -380,35 +380,43 @@
   var food = (w) => w.colonies[0].stores.dry + w.colonies[0].stores.wet;
   var days = (w) => Math.floor(w.tick / TICKS_PER_DAY);
   var alive = (w) => w.colonies[0].counts.queens > 0;
+  var territory = (w) => w.stats.history.at(-1)?.territory ?? 0;
   var SCENARIOS = [
     {
       id: "foundress",
       title: "The lone queen",
-      blurb: "A newly mated queen seals herself underground with nothing but her own body to feed her brood. Reach 50 workers.",
+      blurb: "A newly mated queen seals herself underground with nothing but her own body to feed her brood. Raise a real colony before the second summer.",
       setup: { start: "foundress", rivals: 1 },
-      goal: "Reach 50 workers",
-      win: (w) => adults(w) >= 50,
-      lose: (w) => !alive(w) && adults(w) === 0
+      goal: "Reach 80 adults by day 60",
+      deadline: 60,
+      win: (w) => adults(w) >= 80,
+      lose: (w) => !alive(w) && adults(w) === 0,
+      progress: (w) => `${adults(w)} of 80 adults`,
+      hint: "A colony grows as fast as it is fed. Push the Foraging slider up as soon as the first workers are out."
     },
     {
       id: "winter",
       title: "The long cold",
-      blurb: "Autumn is ending and the larder is thin. Keep the colony and its queen alive until spring.",
+      blurb: "Autumn is ending, it has been a poor one, and the larder is nearly empty. Sleeping ants still have to eat. Gather what you can before the frost.",
       setup: {
         start: "established",
         workers: 90,
         rivals: 0,
-        startDay: 24,
-        params: { winterSeverity: 1.6 }
+        startDay: 26,
+        larder: 40,
+        params: { winterSeverity: 1.6, dormancyMetabolism: 0.7, resourceAbundance: 0.6 }
       },
-      goal: "Survive to the first warm day of spring, with 30 adults",
-      win: (w) => days(w) >= DAYS_PER_YEAR + 3 && adults(w) >= 30 && alive(w),
-      lose: (w) => adults(w) === 0
+      goal: "Have 100 adults alive on day 43, when spring has come",
+      deadline: 43,
+      win: (w) => days(w) >= 43 && adults(w) >= 100 && alive(w),
+      lose: (w) => adults(w) === 0,
+      progress: (w) => `${adults(w)} adults, ${Math.round(food(w))} food. 100 adults needed on day 43`,
+      hint: "There are only a few days to gather in. Push Foraging up and Digging down straight away, before the cold sends everyone to sleep."
     },
     {
       id: "rival",
       title: "Too close for comfort",
-      blurb: "A swift ant colony has moved in close. There is not enough food for both. Outcompete them.",
+      blurb: "A swift ant colony has moved in close. There is not enough food for both. Outcompete them, or do something about them.",
       setup: {
         start: "established",
         workers: 90,
@@ -417,32 +425,41 @@
         rivalDistance: 60,
         rivalWorkers: 90
       },
-      goal: "Have more than twice their workers, or see them gone",
+      goal: "Have twice their adults, or see them gone, by day 70",
+      deadline: 70,
       win: (w) => {
         const r = w.colonies[1];
         return !!r && days(w) > 3 && (r.extinct || adults(w) > 2 * (r.counts.workers + r.counts.soldiers));
       },
-      lose: (w) => !alive(w) && adults(w) < 5
+      lose: (w) => !alive(w) && adults(w) < 5,
+      progress: (w) => {
+        const r = w.colonies[1];
+        return r.extinct ? "They are gone" : `${adults(w)} of yours, ${r.counts.workers + r.counts.soldiers} of theirs`;
+      },
+      hint: "Outgrowing them alone is slow. Once you are the stronger colony, use the War menu on the Colony tab."
     },
     {
       id: "flood",
       title: "High water",
-      blurb: "The rains have come early, and your nest sits low. Keep the brood alive and rebuild after the flood.",
+      blurb: "The rains have come early, and your door sits in a hollow. Every storm runs straight down into the nest.",
       setup: {
         start: "established",
         workers: 140,
         rivals: 0,
-        params: { rainFrequency: 3.5, floodRate: 0.8 },
+        params: { rainFrequency: 4, floodRate: 1 },
         lowNest: true
       },
-      goal: "Stay above 80 adults for 25 days",
-      win: (w) => days(w) >= 25 && adults(w) >= 80,
-      lose: (w) => adults(w) < 15
+      goal: "Never fall below 120 adults, and have 250 on day 30",
+      deadline: 30,
+      win: (w) => days(w) >= 30 && adults(w) >= 250,
+      lose: (w) => adults(w) < 120,
+      progress: (w) => `${adults(w)} adults. Never below 120, and 250 needed on day 30`,
+      hint: "Water gathers in low ground. The Ground height heatmap shows where it is dry, and New entrance moves the door there. Pushing foragers out into a storm only drowns them."
     },
     {
       id: "raid",
       title: "Crimson tide",
-      blurb: "Raiders are camped nearby and they know where you live. Hold off the columns, and keep your queen.",
+      blurb: "Raiders are camped nearby and they know where you live. They come for your food and your brood. Come out of it stronger than you went in.",
       setup: {
         start: "established",
         workers: 180,
@@ -453,18 +470,24 @@
         raidsFrom: 6,
         params: { rivalAggression: 5 }
       },
-      goal: "Survive 30 days with your queen",
-      win: (w) => days(w) >= 30 && alive(w),
-      lose: (w) => !alive(w) && w.colonies[0].counts.gynes === 0
+      goal: "Have 250 adults on day 40",
+      deadline: 40,
+      win: (w) => days(w) >= 40 && adults(w) >= 250,
+      lose: (w) => !alive(w) && w.colonies[0].counts.gynes === 0,
+      progress: (w) => `${adults(w)} adults. 250 needed on day 40`,
+      hint: "Sending more guards to the door only feeds the fight. Leave Defence alone, and push up Foraging and Soldiers among new adults."
     },
     {
       id: "garden",
       title: "Colonise the garden",
-      blurb: "A rich garden and plenty of competitors. Mark it with your scent, from wall to wall.",
+      blurb: "A rich garden and plenty of competitors. Mark it with your scent, as far as you can.",
       setup: { start: "established", workers: 120, rivals: 2 },
-      goal: "Hold 9000 cells of territory",
-      win: (w) => (w.stats.history.at(-1)?.territory ?? 0) >= 9e3,
-      lose: (w) => !alive(w) && adults(w) === 0
+      goal: "Hold 4000 cells of territory by day 70",
+      deadline: 70,
+      win: (w) => territory(w) >= 4e3,
+      lose: (w) => !alive(w) && adults(w) === 0,
+      progress: (w) => `${territory(w)} of 4000 cells`,
+      hint: "Foragers mark the ground they walk. Keep Foraging high, and send expeditions in every direction. Scent fades in winter, so push before the cold."
     },
     {
       id: "humans",
@@ -477,9 +500,12 @@
         params: { hazardRate: 3, resourceAbundance: 1.6 },
         humanGarden: true
       },
-      goal: "Reach 400 workers despite the gardener",
+      goal: "Reach 400 adults by day 40",
+      deadline: 40,
       win: (w) => adults(w) >= 400,
-      lose: (w) => !alive(w) && adults(w) === 0
+      lose: (w) => !alive(w) && adults(w) === 0,
+      progress: (w) => `${adults(w)} of 400 adults`,
+      hint: "There is more food here than a colony left alone will fetch. Keep Foraging high, and put repellent around pests near the door."
     },
     {
       id: "swarm",
@@ -495,11 +521,20 @@
         raidsFrom: 4,
         params: { rivalAggression: 4 }
       },
-      goal: "Keep 60 adults and your queen for 30 days",
-      win: (w) => days(w) >= 30 && adults(w) >= 60 && alive(w),
-      lose: (w) => !alive(w) && adults(w) < 5
+      goal: "Have 170 adults on day 30",
+      deadline: 30,
+      win: (w) => days(w) >= 30 && adults(w) >= 170 && alive(w),
+      lose: (w) => !alive(w) && adults(w) < 5,
+      progress: (w) => `${adults(w)} adults. 170 needed on day 30`,
+      hint: "You will lose ants whatever you do. Replace them faster than they die: push up Foraging and Soldiers among new adults, and leave Defence alone."
     }
   ];
+  function scenarioOutcome(sc, w) {
+    if (days(w) > sc.deadline) return "lost";
+    if (sc.win(w)) return "won";
+    if (sc.lose(w)) return "lost";
+    return null;
+  }
   var ACHIEVEMENTS = [
     {
       id: "firstWorker",
@@ -2232,7 +2267,8 @@
     return false;
   }
   function placeFood(world, c) {
-    if (world.rules && world.rules.interventions === false) return false;
+    if (world.rules && (world.rules.interventions === false || world.rules.placedFood === false))
+      return false;
     if (!FOOD_TYPES[c.kind] || !inMap(world, c.x, c.y)) return false;
     const amount = num(c.amount ?? 30, 1, MAX_PLACED_FOOD);
     if (amount === null) return false;
@@ -3962,7 +3998,8 @@
     const nest = colony.nest;
     const state = A.state[i];
     const hungry = A.crop[i] < HUNGRY;
-    if (hungry && (world.tick + i) % 16 === 0 && (state === S_REST || state === S_NURSE || state === S_DIG || state === S_FARM)) {
+    if (hungry && (world.tick + i) % 16 === 0 && (state === S_REST || state === S_NURSE || state === S_DIG || state === S_FARM || // A sleeper who runs low wakes to eat. Otherwise a colony could starve beside a full larder.
+    state === S_DORMANT)) {
       if (!solicit(world, i)) startWalk(world, i, CH_STORE, S_EAT);
       return;
     }
@@ -8377,6 +8414,7 @@
       params: setup.params
     });
     world.scenario = { id, status: "playing", startTick: 0 };
+    world.rules = { placedFood: false };
     const home = world.colonies[0].entrances[0];
     if (setup.rivalSpecies) {
       const s = world.surface;
@@ -8422,6 +8460,12 @@
       world.flags.hazards = true;
       world.chronicleEvents.length = 0;
     }
+    if (setup.larder !== void 0) {
+      const colony = world.colonies[0];
+      const excess = Math.max(0, colony.stores.dry - setup.larder);
+      colony.stores.dry -= excess;
+      colony.ledger.lost += excess;
+    }
     updateCounts(world);
     return world;
   }
@@ -8430,13 +8474,16 @@
     if (!s || s.status !== "playing") return;
     const sc = scenarioById(s.id);
     if (!sc) return;
-    if (sc.win(world)) {
-      s.status = "won";
-      world.chronicleEvents.push({ type: "scenarioEnd", won: true, id: s.id, tick: world.tick });
-    } else if (sc.lose(world)) {
-      s.status = "lost";
-      world.chronicleEvents.push({ type: "scenarioEnd", won: false, id: s.id, tick: world.tick });
-    }
+    const outcome = scenarioOutcome(sc, world);
+    if (!outcome) return;
+    s.status = outcome;
+    s.endTick = world.tick;
+    world.chronicleEvents.push({
+      type: "scenarioEnd",
+      won: outcome === "won",
+      id: s.id,
+      tick: world.tick
+    });
   }
   function checkAchievements(world) {
     world.achievements = world.achievements ?? {};
@@ -8849,7 +8896,13 @@
     },
     brush: { label: "Your brush", ramp: [140, 255, 200], read: (w) => w.fields.attract.a, max: 12 },
     traffic: { label: "Ant traffic", ramp: [255, 245, 170], traffic: true, max: 6 },
-    foodmap: { label: "Food on the ground", ramp: [120, 220, 80], foodmap: true, max: 40 }
+    foodmap: { label: "Food on the ground", ramp: [120, 220, 80], foodmap: true, max: 40 },
+    height: {
+      label: "Ground height",
+      ramp: [215, 195, 255],
+      read: (w) => w.surface.elevation,
+      max: 0.75
+    }
   };
   var NEST_HEATMAPS = {
     none: { label: "Off" },
@@ -12432,6 +12485,27 @@
     }
   }
 
+  // src/ui/goalstrip.js
+  var dayOf2 = (tick) => Math.floor(tick / TICKS_PER_DAY);
+  function renderGoalStrip(app) {
+    const box = byId("goal");
+    const state = app.world?.scenario;
+    box.classList.toggle("hidden", !state);
+    if (!state) return;
+    const world = app.world;
+    const sc = scenarioById(state.id);
+    if (state.status === "playing") {
+      box.textContent = `Day ${dayOf2(world.tick)} of ${sc.deadline}. ${sc.progress(world)}.`;
+      return;
+    }
+    const won = state.status === "won";
+    box.textContent = won ? `Won on day ${dayOf2(state.endTick)}. The colony carries on.` : `Lost on day ${dayOf2(state.endTick)}. See the Goals tab for what might help.`;
+    if (app.goalShown !== state.status) {
+      app.goalShown = state.status;
+      app.toast(won ? `${sc.title}: you did it.` : `${sc.title}: not this time.`);
+    }
+  }
+
   // src/ui/minimap.js
   var SIZE_CSS = 150;
   var DOT_RADIUS = 2.5;
@@ -12847,8 +12921,9 @@
           "p",
           {},
           `Goal: ${s.goal}. `,
-          w.scenario.status === "won" ? "Done." : w.scenario.status === "lost" ? "Lost, though you may carry on." : "In progress."
-        )
+          w.scenario.status === "won" ? "Done." : w.scenario.status === "lost" ? "Lost, though you may carry on." : `${s.progress(w)}. Day ${Math.floor(w.tick / TICKS_PER_DAY)} of ${s.deadline}.`
+        ),
+        w.scenario.status === "lost" ? el("p", { class: "note" }, `Next time: ${s.hint}`) : null
       );
     }
     panel.append(
@@ -13141,6 +13216,7 @@
         box.append(el("h4", {}, t.group));
         continue;
       }
+      if (t.id === "food" && app.world?.rules?.placedFood === false) continue;
       box.append(
         el(
           "button",
@@ -13369,6 +13445,9 @@
     );
     showMenu(app, false);
     setTerrarium(app, mode === "terrarium");
+    app.tool = "inspect";
+    app.refreshTools?.();
+    app.goalShown = null;
     refreshPanel(app, true);
   }
   function setTerrarium(app, on) {
@@ -13470,6 +13549,7 @@
       renderHud(app);
       renderMinimap(app);
       renderFastForward(app);
+      renderGoalStrip(app);
       renderInspector(app);
       renderHint(app);
     }

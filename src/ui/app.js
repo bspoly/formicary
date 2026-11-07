@@ -28,6 +28,7 @@ import { renderInspector } from './inspector.js';
 import { buildMenu, showMenu } from './menu.js';
 import { renderHint, resetOnboarding } from './onboarding.js';
 import { attachFastForward, renderFastForward } from './fastforward.js';
+import { renderGoalStrip } from './goalstrip.js';
 import { attachMinimap, renderMinimap } from './minimap.js';
 import { buildPanels, refreshPanel } from './panels.js';
 import { renderParallelView, startParallelView, stopParallelView } from './parallelview.js';
@@ -188,6 +189,9 @@ function installWorld(app, world, mode) {
   );
   showMenu(app, false);
   setTerrarium(app, mode === 'terrarium');
+  app.tool = 'inspect';
+  app.refreshTools?.();
+  app.goalShown = null;
   refreshPanel(app, true);
 }
 
@@ -300,6 +304,7 @@ function frame(app, now) {
     renderHud(app);
     renderMinimap(app);
     renderFastForward(app);
+    renderGoalStrip(app);
     renderInspector(app);
     renderHint(app);
   }

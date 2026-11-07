@@ -61,7 +61,7 @@ const CASES = [
   },
   { id: 'swarm', text: 'Scenario: the swarm (army ants)', scenario: 'swarm' },
   { id: 'humans', text: 'Scenario: living beside humans', scenario: 'humans' },
-  { id: 'raid', text: 'Scenario: the slave-makers', scenario: 'raid' },
+  { id: 'raid', text: 'Scenario: Crimson tide', scenario: 'raid' },
 ];
 
 const jobs = [];

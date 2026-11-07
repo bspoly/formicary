@@ -1,7 +1,7 @@
 // The tabbed side panel: dashboard, charts, chronicle, encyclopedia, goals and saves.
 import { ACHIEVEMENTS, DISCOVERIES, scenarioById } from '../data/campaign.js';
 import { areKin } from '../colony/colony.js';
-import { T_DIG, T_FORAGE, T_GUARD, T_NURSE, TASK_NAMES } from '../data/constants.js';
+import { T_DIG, T_FORAGE, T_GUARD, T_NURSE, TASK_NAMES, TICKS_PER_DAY } from '../data/constants.js';
 import { issue } from '../player/commands.js';
 import { renderChartsPanel } from './charts.js';
 import { byId, clear, el, fmt } from './dom.js';
@@ -202,8 +202,9 @@ function goalsPanel(panel, app) {
           ? 'Done.'
           : w.scenario.status === 'lost'
             ? 'Lost, though you may carry on.'
-            : 'In progress.',
+            : `${s.progress(w)}. Day ${Math.floor(w.tick / TICKS_PER_DAY)} of ${s.deadline}.`,
       ),
+      w.scenario.status === 'lost' ? el('p', { class: 'note' }, `Next time: ${s.hint}`) : null,
     );
   }
   panel.append(

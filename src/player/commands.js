@@ -117,7 +117,8 @@ function mark(world, c) {
 }
 
 function placeFood(world, c) {
-  if (world.rules && world.rules.interventions === false) return false;
+  if (world.rules && (world.rules.interventions === false || world.rules.placedFood === false))
+    return false;
   if (!FOOD_TYPES[c.kind] || !inMap(world, c.x, c.y)) return false;
   const amount = num(c.amount ?? 30, 1, MAX_PLACED_FOOD);
   if (amount === null) return false;

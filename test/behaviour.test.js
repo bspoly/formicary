@@ -397,3 +397,23 @@ test('a queen lays more when the colony is rich, and that is what makes food mat
   assert.ok(rich > flatRich * 1.3, `the bonus comes from this rule: ${flatRich} without it`);
   assert.ok(eggsWith(0) < enough * 0.5, 'a colony with nothing in store barely lays');
 });
+
+test('dormant ants wake to eat rather than starve beside a full larder', () => {
+  // Regression: in a hard winter, adults fell from 280 to 110 with 560 food still in the store.
+  const w = calmWorld({ seed: 8, workers: 80, foods: [], params: { dormancyMetabolism: 0.7 } });
+  const c = w.colonies[0];
+  c.ledger.initial += 3000 - c.stores.dry;
+  c.stores.dry = 3000;
+  w.weather.temp = 0;
+  w.weather.meanTemp = 0;
+  c.dormant = true;
+  const A = w.ants;
+  for (let i = 0; i < A.top; i++) {
+    if (A.alive[i] && A.layer[i] === 1 && A.caste[i] !== QUEEN) A.crop[i] = 0.15;
+  }
+  const before = c.counts.workers + c.counts.soldiers;
+  runTicks(w, 8 * TICKS_PER_DAY);
+  assert.ok(c.deaths[1] <= before * 0.05, `${c.deaths[1]} of ${before} starved with a full larder`);
+  assert.ok(c.stores.dry < 3000, 'and the larder went down');
+  checkInvariants(w, assert);
+});

@@ -33,6 +33,12 @@ export const HEATMAPS = {
   brush: { label: 'Your brush', ramp: [140, 255, 200], read: (w) => w.fields.attract.a, max: 12 },
   traffic: { label: 'Ant traffic', ramp: [255, 245, 170], traffic: true, max: 6 },
   foodmap: { label: 'Food on the ground', ramp: [120, 220, 80], foodmap: true, max: 40 },
+  height: {
+    label: 'Ground height',
+    ramp: [215, 195, 255],
+    read: (w) => w.surface.elevation,
+    max: 0.75,
+  },
 };
 
 export const NEST_HEATMAPS = {

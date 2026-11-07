@@ -1,6 +1,6 @@
 // Plays the game through the same commands a person uses, then reports how the colony did. A bot only
 // sees what a player can see, and it can never touch an ant. See tools/bot.js for what it is asked.
-import { scenarioById } from '../../src/data/campaign.js';
+import { scenarioById, scenarioOutcome } from '../../src/data/campaign.js';
 import {
   CH_STORE,
   DAYS_PER_YEAR,
@@ -16,13 +16,14 @@ import { stepWorld } from '../../src/sim/step.js';
 import { createWorld } from '../../src/sim/world.js';
 
 const THINK_EVERY = 60;
+const SCENARIO_CHECK_EVERY = 120;
 const PAINT_EVERY = 300;
 const PAINT_SPACING = 3;
 const PAINT_RADIUS = 2;
 const PAINT_AMOUNT = 3;
 const PAINT_REACH = 120;
 const FRESH_SOURCE_TICKS = 900;
-const MIN_WORKERS_TO_ACT = 12;
+const MIN_WORKERS_TO_ACT = 3;
 const LOW_FOOD_PER_ADULT = 0.9;
 const RICH_FOOD_PER_ADULT = 2.5;
 const REPEL_RADIUS = 10;
@@ -38,6 +39,16 @@ const BIAS_HIGH = 1.8;
 const BIAS_LOW = 0.7;
 const BIAS_DEFENCE = 2.6;
 const SOLDIERS_IN_WAR = 2.5;
+const SOLDIERS_AGAINST_RAIDERS = 4;
+const STORM_RAIN = 0.15;
+const BIAS_STORM = 0.3;
+const BIAS_WINTER_DIG = 0.2;
+const DOOR_SEARCH = 34;
+const DOOR_MARGIN = 8;
+const WAR_WHEN_STRONGER = 1.2;
+const EXPEDITION_EVERY = 600;
+const EXPEDITION_REACH = 100;
+const GOLDEN_TURN = 2.4;
 
 const adultsOf = (c) => c.counts.workers + c.counts.soldiers;
 const foodOf = (c) => c.stores.dry + c.stores.wet;
@@ -129,6 +140,70 @@ function planNest(world) {
   issue(world, { type: 'mark', kind: 'chamber', chamberType: CH_STORE, x, y });
 }
 
+/** Water gathers in hollows, so a door on higher ground stays dry. A player can see where puddles lie. */
+function moveDoorUphill(world) {
+  const colony = world.colonies[0];
+  const s = world.surface;
+  const home = colony.entrances[0];
+  if (colony.nest.entrances.some((e) => e.sx !== home.x || e.sy !== home.y)) return;
+  let best = null;
+  let top = s.elevation[home.y * s.w + home.x];
+  for (let y = home.y - DOOR_SEARCH; y <= home.y + DOOR_SEARCH; y += 2) {
+    for (let x = home.x - DOOR_SEARCH; x <= home.x + DOOR_SEARCH; x += 2) {
+      if (x < DOOR_MARGIN || y < DOOR_MARGIN || x >= s.w - DOOR_MARGIN || y >= s.h - DOOR_MARGIN)
+        continue;
+      const i = y * s.w + x;
+      if (!s.block[i] && s.elevation[i] > top) {
+        top = s.elevation[i];
+        best = { x, y };
+      }
+    }
+  }
+  if (best) issue(world, { type: 'moveEntrance', x: best.x, y: best.y });
+}
+
+/** On top of the general habits, what an attentive player would do about this particular scenario. */
+function playScenario(world) {
+  const colony = world.colonies[0];
+  const home = colony.entrances[0];
+  const id = world.scenario?.id;
+  STRATEGIES.everything(world);
+  if (id === 'raid' || id === 'swarm') {
+    // Sending guards to the door only feeds the fight. Soldiers and a full larder win it.
+    issue(world, { type: 'policy', task: T_GUARD, value: 1 });
+    issue(world, { type: 'policy', soldierBias: SOLDIERS_AGAINST_RAIDERS });
+  }
+  if (id === 'flood') {
+    moveDoorUphill(world);
+    // Foragers caught out in a storm drown. Call them in until it has passed.
+    const storm = world.weather.rain > STORM_RAIN;
+    issue(world, { type: 'policy', task: T_FORAGE, value: storm ? BIAS_STORM : 1 });
+  }
+  if (id === 'winter') {
+    // Everyone who can carry goes out before the frost, and nothing is spent on building.
+    issue(world, { type: 'policy', task: T_DIG, value: BIAS_WINTER_DIG });
+    issue(world, { type: 'policy', task: T_FORAGE, value: BIAS_DEFENCE });
+  }
+  const rival = world.colonies[1];
+  if (
+    id === 'rival' &&
+    rival &&
+    !rival.extinct &&
+    !colony.raid &&
+    adultsOf(colony) > adultsOf(rival) * WAR_WHEN_STRONGER
+  ) {
+    issue(world, { type: 'declareWar', target: rival.id });
+  }
+  if (id === 'garden' && world.tick % EXPEDITION_EVERY === 0) {
+    const a = (world.tick / EXPEDITION_EVERY) * GOLDEN_TURN;
+    issue(world, {
+      type: 'expedition',
+      x: home.x + Math.cos(a) * EXPEDITION_REACH,
+      y: home.y + Math.sin(a) * EXPEDITION_REACH,
+    });
+  }
+}
+
 export const STRATEGIES = {
   idle: () => {},
   paint: (world) => {
@@ -145,6 +220,7 @@ export const STRATEGIES = {
     defend(world);
     planNest(world);
   },
+  play: (world) => playScenario(world),
 };
 
 function think(world, strategy) {
@@ -175,21 +251,11 @@ export function runJob(job) {
   if (job.scenario) {
     const world = createScenarioWorld(job.scenario, job.seed);
     const sc = scenarioById(job.scenario);
-    const limit = job.days * TICKS_PER_DAY;
-    let result = 'unfinished';
-    for (let t = 0; t < limit; t++) {
+    let result = null;
+    while (!result) {
       stepWorld(world);
       if (world.tick % THINK_EVERY === 0) think(world, job.strategy);
-      if (world.tick % TICKS_PER_DAY === 0) {
-        if (sc.lose(world)) {
-          result = 'lost';
-          break;
-        }
-        if (sc.win(world)) {
-          result = 'won';
-          break;
-        }
-      }
+      if (world.tick % SCENARIO_CHECK_EVERY === 0) result = scenarioOutcome(sc, world);
     }
     return summary(world, job, { result, days: Math.floor(world.tick / TICKS_PER_DAY) });
   }

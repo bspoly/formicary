@@ -107,6 +107,7 @@ function refresh(app) {
       box.append(el('h4', {}, t.group));
       continue;
     }
+    if (t.id === 'food' && app.world?.rules?.placedFood === false) continue;
     box.append(
       el(
         'button',

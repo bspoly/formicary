@@ -19,39 +19,53 @@ const adults = (w) => w.colonies[0].counts.workers + w.colonies[0].counts.soldie
 const food = (w) => w.colonies[0].stores.dry + w.colonies[0].stores.wet;
 const days = (w) => Math.floor(w.tick / TICKS_PER_DAY);
 const alive = (w) => w.colonies[0].counts.queens > 0;
+const territory = (w) => w.stats.history.at(-1)?.territory ?? 0;
 
+/**
+ * Goals and deadlines come from BOT.md: a bot played each scenario hands off and with the tools, and
+ * these are set where doing nothing usually fails and good play usually succeeds. A hint is what the
+ * bot found to work, and is only shown after a loss, so that the answer is still there to be found.
+ */
 export const SCENARIOS = [
   {
     id: 'foundress',
     title: 'The lone queen',
     blurb:
-      'A newly mated queen seals herself underground with nothing but her own body to feed her brood. Reach 50 workers.',
+      'A newly mated queen seals herself underground with nothing but her own body to feed her brood. Raise a real colony before the second summer.',
     setup: { start: 'foundress', rivals: 1 },
-    goal: 'Reach 50 workers',
-    win: (w) => adults(w) >= 50,
+    goal: 'Reach 80 adults by day 60',
+    deadline: 60,
+    win: (w) => adults(w) >= 80,
     lose: (w) => !alive(w) && adults(w) === 0,
+    progress: (w) => `${adults(w)} of 80 adults`,
+    hint: 'A colony grows as fast as it is fed. Push the Foraging slider up as soon as the first workers are out.',
   },
   {
     id: 'winter',
     title: 'The long cold',
     blurb:
-      'Autumn is ending and the larder is thin. Keep the colony and its queen alive until spring.',
+      'Autumn is ending, it has been a poor one, and the larder is nearly empty. Sleeping ants still have to eat. Gather what you can before the frost.',
     setup: {
       start: 'established',
       workers: 90,
       rivals: 0,
-      startDay: 24,
-      params: { winterSeverity: 1.6 },
+      startDay: 26,
+      larder: 40,
+      params: { winterSeverity: 1.6, dormancyMetabolism: 0.7, resourceAbundance: 0.6 },
     },
-    goal: 'Survive to the first warm day of spring, with 30 adults',
-    win: (w) => days(w) >= DAYS_PER_YEAR + 3 && adults(w) >= 30 && alive(w),
+    goal: 'Have 100 adults alive on day 43, when spring has come',
+    deadline: 43,
+    win: (w) => days(w) >= 43 && adults(w) >= 100 && alive(w),
     lose: (w) => adults(w) === 0,
+    progress: (w) =>
+      `${adults(w)} adults, ${Math.round(food(w))} food. 100 adults needed on day 43`,
+    hint: 'There are only a few days to gather in. Push Foraging up and Digging down straight away, before the cold sends everyone to sleep.',
   },
   {
     id: 'rival',
     title: 'Too close for comfort',
     blurb:
-      'A swift ant colony has moved in close. There is not enough food for both. Outcompete them.',
+      'A swift ant colony has moved in close. There is not enough food for both. Outcompete them, or do something about them.',
     setup: {
       start: 'established',
       workers: 90,
@@ -60,7 +74,8 @@ export const SCENARIOS = [
       rivalDistance: 60,
       rivalWorkers: 90,
     },
-    goal: 'Have more than twice their workers, or see them gone',
+    goal: 'Have twice their adults, or see them gone, by day 70',
+    deadline: 70,
     win: (w) => {
       const r = w.colonies[1];
       return (
@@ -68,28 +83,38 @@ export const SCENARIOS = [
       );
     },
     lose: (w) => !alive(w) && adults(w) < 5,
+    progress: (w) => {
+      const r = w.colonies[1];
+      return r.extinct
+        ? 'They are gone'
+        : `${adults(w)} of yours, ${r.counts.workers + r.counts.soldiers} of theirs`;
+    },
+    hint: 'Outgrowing them alone is slow. Once you are the stronger colony, use the War menu on the Colony tab.',
   },
   {
     id: 'flood',
     title: 'High water',
     blurb:
-      'The rains have come early, and your nest sits low. Keep the brood alive and rebuild after the flood.',
+      'The rains have come early, and your door sits in a hollow. Every storm runs straight down into the nest.',
     setup: {
       start: 'established',
       workers: 140,
       rivals: 0,
-      params: { rainFrequency: 3.5, floodRate: 0.8 },
+      params: { rainFrequency: 4, floodRate: 1 },
       lowNest: true,
     },
-    goal: 'Stay above 80 adults for 25 days',
-    win: (w) => days(w) >= 25 && adults(w) >= 80,
-    lose: (w) => adults(w) < 15,
+    goal: 'Never fall below 120 adults, and have 250 on day 30',
+    deadline: 30,
+    win: (w) => days(w) >= 30 && adults(w) >= 250,
+    lose: (w) => adults(w) < 120,
+    progress: (w) => `${adults(w)} adults. Never below 120, and 250 needed on day 30`,
+    hint: 'Water gathers in low ground. The Ground height heatmap shows where it is dry, and New entrance moves the door there. Pushing foragers out into a storm only drowns them.',
   },
   {
     id: 'raid',
     title: 'Crimson tide',
     blurb:
-      'Raiders are camped nearby and they know where you live. Hold off the columns, and keep your queen.',
+      'Raiders are camped nearby and they know where you live. They come for your food and your brood. Come out of it stronger than you went in.',
     setup: {
       start: 'established',
       workers: 180,
@@ -100,18 +125,24 @@ export const SCENARIOS = [
       raidsFrom: 6,
       params: { rivalAggression: 5 },
     },
-    goal: 'Survive 30 days with your queen',
-    win: (w) => days(w) >= 30 && alive(w),
+    goal: 'Have 250 adults on day 40',
+    deadline: 40,
+    win: (w) => days(w) >= 40 && adults(w) >= 250,
     lose: (w) => !alive(w) && w.colonies[0].counts.gynes === 0,
+    progress: (w) => `${adults(w)} adults. 250 needed on day 40`,
+    hint: 'Sending more guards to the door only feeds the fight. Leave Defence alone, and push up Foraging and Soldiers among new adults.',
   },
   {
     id: 'garden',
     title: 'Colonise the garden',
-    blurb: 'A rich garden and plenty of competitors. Mark it with your scent, from wall to wall.',
+    blurb: 'A rich garden and plenty of competitors. Mark it with your scent, as far as you can.',
     setup: { start: 'established', workers: 120, rivals: 2 },
-    goal: 'Hold 9000 cells of territory',
-    win: (w) => (w.stats.history.at(-1)?.territory ?? 0) >= 9000,
+    goal: 'Hold 4000 cells of territory by day 70',
+    deadline: 70,
+    win: (w) => territory(w) >= 4000,
     lose: (w) => !alive(w) && adults(w) === 0,
+    progress: (w) => `${territory(w)} of 4000 cells`,
+    hint: 'Foragers mark the ground they walk. Keep Foraging high, and send expeditions in every direction. Scent fades in winter, so push before the cold.',
   },
   {
     id: 'humans',
@@ -125,9 +156,12 @@ export const SCENARIOS = [
       params: { hazardRate: 3, resourceAbundance: 1.6 },
       humanGarden: true,
     },
-    goal: 'Reach 400 workers despite the gardener',
+    goal: 'Reach 400 adults by day 40',
+    deadline: 40,
     win: (w) => adults(w) >= 400,
     lose: (w) => !alive(w) && adults(w) === 0,
+    progress: (w) => `${adults(w)} of 400 adults`,
+    hint: 'There is more food here than a colony left alone will fetch. Keep Foraging high, and put repellent around pests near the door.',
   },
   {
     id: 'swarm',
@@ -144,11 +178,22 @@ export const SCENARIOS = [
       raidsFrom: 4,
       params: { rivalAggression: 4 },
     },
-    goal: 'Keep 60 adults and your queen for 30 days',
-    win: (w) => days(w) >= 30 && adults(w) >= 60 && alive(w),
+    goal: 'Have 170 adults on day 30',
+    deadline: 30,
+    win: (w) => days(w) >= 30 && adults(w) >= 170 && alive(w),
     lose: (w) => !alive(w) && adults(w) < 5,
+    progress: (w) => `${adults(w)} adults. 170 needed on day 30`,
+    hint: 'You will lose ants whatever you do. Replace them faster than they die: push up Foraging and Soldiers among new adults, and leave Defence alone.',
   },
 ];
+
+/** Time runs out first, so that a goal met on the last day counts and one met after it does not. */
+export function scenarioOutcome(sc, w) {
+  if (days(w) > sc.deadline) return 'lost';
+  if (sc.win(w)) return 'won';
+  if (sc.lose(w)) return 'lost';
+  return null;
+}
 
 export const ACHIEVEMENTS = [
   {

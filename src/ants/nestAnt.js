@@ -651,7 +651,12 @@ export function stepNestAnt(world, i) {
   if (
     hungry &&
     (world.tick + i) % 16 === 0 &&
-    (state === S_REST || state === S_NURSE || state === S_DIG || state === S_FARM)
+    (state === S_REST ||
+      state === S_NURSE ||
+      state === S_DIG ||
+      state === S_FARM ||
+      // A sleeper who runs low wakes to eat. Otherwise a colony could starve beside a full larder.
+      state === S_DORMANT)
   ) {
     // In the nursery a nurse may just solicit from a neighbour. Otherwise walk to the store.
     if (!solicit(world, i)) startWalk(world, i, CH_STORE, S_EAT);

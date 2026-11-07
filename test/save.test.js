@@ -6,7 +6,9 @@ import { hashWorld } from '../src/save/hash.js';
 import { createWorld } from '../src/sim/world.js';
 import { runTicks } from '../src/sim/step.js';
 import { createScenarioWorld, stepCampaign } from '../src/player/campaign.js';
-import { ACHIEVEMENTS, SCENARIOS } from '../src/data/campaign.js';
+import { ACHIEVEMENTS, SCENARIOS, scenarioOutcome } from '../src/data/campaign.js';
+import { TICKS_PER_DAY } from '../src/data/constants.js';
+import { ledgerImbalance } from '../src/colony/colony.js';
 import { issue } from '../src/player/commands.js';
 import { checkInvariants } from './helpers.js';
 
@@ -199,7 +201,7 @@ for (const sc of SCENARIOS) {
 
 test('winning and losing are detected', () => {
   const w = createScenarioWorld('foundress', 2);
-  w.colonies[0].counts.workers = 60;
+  w.colonies[0].counts.workers = 90;
   w.tick = 120 * 3;
   stepCampaign(w);
   assert.equal(w.scenario.status, 'won');
@@ -210,6 +212,61 @@ test('winning and losing are detected', () => {
   l.tick = 120 * 3;
   stepCampaign(l);
   assert.equal(l.scenario.status, 'lost');
+});
+
+test('every scenario has a deadline, live progress and a hint', () => {
+  for (const sc of SCENARIOS) {
+    const w = createScenarioWorld(sc.id, 3);
+    assert.ok(Number.isInteger(sc.deadline) && sc.deadline > 0, sc.id);
+    assert.ok(sc.progress(w).length > 0, sc.id);
+    assert.ok(sc.hint.length > 20, sc.id);
+    assert.ok(!/—/.test(sc.hint + sc.goal + sc.blurb), 'no em dashes in game text');
+  }
+});
+
+test('a scenario is lost when time runs out, and not a moment before', () => {
+  const sc = SCENARIOS.find((s) => s.id === 'foundress');
+  const w = createScenarioWorld('foundress', 2);
+  w.tick = sc.deadline * TICKS_PER_DAY;
+  w.colonies[0].counts.workers = 90;
+  assert.equal(scenarioOutcome(sc, w), 'won', 'on the last day still counts');
+  w.colonies[0].counts.workers = 10;
+  assert.equal(scenarioOutcome(sc, w), null, 'and is not over until it is over');
+  w.tick = (sc.deadline + 1) * TICKS_PER_DAY;
+  assert.equal(scenarioOutcome(sc, w), 'lost');
+  w.colonies[0].counts.workers = 90;
+  assert.equal(scenarioOutcome(sc, w), 'lost', 'and meeting the goal late does not count');
+});
+
+test('a game carries on after its scenario ends', () => {
+  const w = createScenarioWorld('foundress', 2);
+  w.tick = 61 * TICKS_PER_DAY;
+  stepCampaign(w);
+  assert.equal(w.scenario.status, 'lost');
+  assert.ok(w.scenario.endTick > 0);
+  runTicks(w, 240);
+  assert.equal(w.scenario.status, 'lost', 'a loss stays a loss');
+  checkInvariants(w, assert);
+});
+
+test('free food is for the sandbox, not for scenarios', () => {
+  const w = createScenarioWorld('winter', 2);
+  const before = w.resources.length;
+  issue(w, { type: 'placeFood', kind: 'seed', x: 100, y: 100, amount: 200 });
+  runTicks(w, 1);
+  assert.ok(w.resources.length <= before, 'nothing was placed');
+  const sandbox = createWorld({ seed: 2, rivals: 0 });
+  const had = sandbox.resources.length;
+  issue(sandbox, { type: 'placeFood', kind: 'seed', x: 100, y: 100, amount: 200 });
+  runTicks(sandbox, 1);
+  assert.ok(sandbox.resources.length > had, 'and is still there in the sandbox');
+});
+
+test('a thin larder is recorded, so the food ledger still balances', () => {
+  const w = createScenarioWorld('winter', 4);
+  const c = w.colonies[0];
+  assert.ok(c.stores.dry <= 40, `the larder holds ${c.stores.dry}`);
+  assert.ok(Math.abs(ledgerImbalance(w, c)) < 1e-3);
 });
 
 test('achievements unlock from behaviour, only once, and all have text', () => {

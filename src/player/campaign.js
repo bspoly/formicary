@@ -1,5 +1,5 @@
 // Runs scenarios and achievements. Pure reads of the world, plus a small progress record inside it.
-import { ACHIEVEMENTS, DISCOVERIES, scenarioById } from '../data/campaign.js';
+import { ACHIEVEMENTS, DISCOVERIES, scenarioById, scenarioOutcome } from '../data/campaign.js';
 import { TICKS_PER_DAY } from '../data/constants.js';
 import { updateCounts } from '../colony/demographics.js';
 import { addRivalColony } from '../rivals/rivals.js';
@@ -27,6 +27,8 @@ export function createScenarioWorld(id, seed = 1) {
     params: setup.params,
   });
   world.scenario = { id, status: 'playing', startTick: 0 };
+  // Free food would settle any goal that food can reach, which is most of them.
+  world.rules = { placedFood: false };
   const home = world.colonies[0].entrances[0];
   if (setup.rivalSpecies) {
     const s = world.surface;
@@ -73,6 +75,13 @@ export function createScenarioWorld(id, seed = 1) {
     world.flags.hazards = true;
     world.chronicleEvents.length = 0;
   }
+  if (setup.larder !== undefined) {
+    // Whatever the colony had saved beyond this is gone, and the ledger records where it went.
+    const colony = world.colonies[0];
+    const excess = Math.max(0, colony.stores.dry - setup.larder);
+    colony.stores.dry -= excess;
+    colony.ledger.lost += excess;
+  }
   updateCounts(world);
   return world;
 }
@@ -82,13 +91,16 @@ function checkScenario(world) {
   if (!s || s.status !== 'playing') return;
   const sc = scenarioById(s.id);
   if (!sc) return;
-  if (sc.win(world)) {
-    s.status = 'won';
-    world.chronicleEvents.push({ type: 'scenarioEnd', won: true, id: s.id, tick: world.tick });
-  } else if (sc.lose(world)) {
-    s.status = 'lost';
-    world.chronicleEvents.push({ type: 'scenarioEnd', won: false, id: s.id, tick: world.tick });
-  }
+  const outcome = scenarioOutcome(sc, world);
+  if (!outcome) return;
+  s.status = outcome;
+  s.endTick = world.tick;
+  world.chronicleEvents.push({
+    type: 'scenarioEnd',
+    won: outcome === 'won',
+    id: s.id,
+    tick: world.tick,
+  });
 }
 
 function checkAchievements(world) {

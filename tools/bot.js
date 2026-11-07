@@ -1,4 +1,4 @@
-// npm run bot [seeds] [years] [scenarioSeeds] [scenarioDays]: do the player's tools help?
+// npm run bot [seeds] [years] [scenarioSeeds] [workers]: do the player's tools help?
 // Every colony so far was measured hands off. This plays the same seeds with and without each tool,
 // so each difference is the tool and not the luck of the map. Results go in BOT.md.
 import { writeFileSync } from 'node:fs';
@@ -9,8 +9,7 @@ import { toolProbeReport } from './lib/toolprobe.js';
 const seeds = Number(process.argv[2] ?? 16);
 const years = Number(process.argv[3] ?? 2.5);
 const scenarioSeeds = Number(process.argv[4] ?? 12);
-const scenarioDays = Number(process.argv[5] ?? 120);
-const workers = process.argv[6] ? Number(process.argv[6]) : undefined;
+const workers = process.argv[5] ? Number(process.argv[5]) : undefined;
 
 const TOOLS = [
   { id: 'idle', text: 'Hands off' },
@@ -29,9 +28,9 @@ for (const t of TOOLS) {
   }
 }
 for (const s of SCENARIOS) {
-  for (const strategy of ['idle', 'everything']) {
+  for (const strategy of ['idle', 'everything', 'play']) {
     for (let k = 0; k < scenarioSeeds; k++) {
-      jobs.push({ seed: 7000 + k, strategy, scenario: s.id, days: scenarioDays });
+      jobs.push({ seed: 7000 + k, strategy, scenario: s.id });
     }
   }
 }
@@ -75,18 +74,19 @@ lines.push(
   '',
   '## Scenarios',
   '',
-  `Each scenario, ${scenarioSeeds} seeds, up to ${scenarioDays} days. A scenario that is unfinished at the limit counts as neither won nor lost.`,
+  `Each scenario, ${scenarioSeeds} seeds, won out of ${scenarioSeeds}. The goals were chosen on other seeds, so these are a fair test of them. "Usual habits" is the bot's general play, and "playing to the scenario" adds what suits that scenario, which is what each scenario's hint tells a player who lost.`,
   '',
-  '| Scenario | Goal | Hands off: won, lost | With every tool: won, lost |',
-  '| --- | --- | --- | --- |',
+  '| Scenario | Goal | Hands off | Usual habits | Playing to the scenario |',
+  '| --- | --- | --- | --- | --- |',
 );
 for (const s of SCENARIOS) {
   const tally = (strategy) => {
     const rows = results.filter((r) => r.scenario === s.id && r.strategy === strategy);
-    const n = (x) => rows.filter((r) => r.result === x).length;
-    return `${n('won')}, ${n('lost')}`;
+    return rows.filter((r) => r.result === 'won').length;
   };
-  lines.push(`| ${s.title} | ${s.goal} | ${tally('idle')} | ${tally('everything')} |`);
+  lines.push(
+    `| ${s.title} | ${s.goal} | ${tally('idle')} | ${tally('everything')} | ${tally('play')} |`,
+  );
 }
 lines.push(...toolProbeReport());
 const report = lines.join('\n') + '\n';

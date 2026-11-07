@@ -285,11 +285,26 @@
         height: 200px;
         border-radius: 6px;
       }
+      #goal {
+        position: fixed;
+        left: 50%;
+        transform: translateX(-50%);
+        top: calc(var(--hud-h) + 12px);
+        max-width: min(560px, calc(100vw - 340px));
+        padding: 5px 12px;
+        text-align: center;
+        font-size: 13px;
+        background: var(--panel);
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        pointer-events: none;
+        z-index: 3;
+      }
       #skip {
         position: fixed;
         left: 50%;
         transform: translateX(-50%);
-        top: calc(var(--hud-h) + 16px);
+        top: calc(var(--hud-h) + 52px);
         z-index: 3;
       }
       #minimap {
@@ -361,7 +376,7 @@
       }
       #toast {
         position: fixed;
-        top: calc(var(--hud-h) + 16px);
+        top: calc(var(--hud-h) + 52px);
         left: 50%;
         transform: translateX(-50%);
         background: var(--panel);
@@ -454,6 +469,7 @@
         font-size: 16px;
       }
       .noworld #hud,
+      .noworld #goal,
       .noworld #parallelBox,
       .noworld #skip,
       .noworld #minimap,
@@ -461,6 +477,7 @@
       .noworld #side,
       .terrarium #hud,
       .terrarium #tools,
+      .terrarium #goal,
       .terrarium #parallelBox,
       .terrarium #skip,
       .terrarium #minimap,
@@ -550,6 +567,7 @@
     <div id="hud"></div>
     <div id="tools"></div>
     <canvas id="minimap" class="hidden" aria-label="Map of the garden"></canvas>
+    <div id="goal" class="hidden"></div>
     <button id="skip" class="hidden"></button>
     <div id="parallelBox" class="hidden">
       <canvas id="parallelView" aria-label="The parallel colony"></canvas>
