@@ -58,6 +58,7 @@ Keep to this layout. If you need a new top-level folder, record why in DECISIONS
 - `npm run bench` measures sim and render performance. `--render` adds real frames in Chromium, `--write` updates PERFORMANCE.md.
 - `npm run longrun` runs colonies for 50 in-game years, checking invariants and memory (slow).
 - `npm run grow` grows a lone queen to a thriving colony in a real browser from file://, failing on any console error (slow).
+- `npm run bot` plays the same seeds with and without each player tool, and writes BOT.md (slow).
 - `npm run stretch` runs designed species and the harder scenarios across many seeds, and writes STRETCH.md (slow).
 
 If a command does not exist yet, create it and add it to this list.

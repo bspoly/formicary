@@ -27,6 +27,7 @@ import { attachInput } from './input.js';
 import { renderInspector } from './inspector.js';
 import { buildMenu, showMenu } from './menu.js';
 import { renderHint, resetOnboarding } from './onboarding.js';
+import { attachFastForward, renderFastForward } from './fastforward.js';
 import { attachMinimap, renderMinimap } from './minimap.js';
 import { buildPanels, refreshPanel } from './panels.js';
 import { applyPrefs, attachSettingsKeys, loadPrefs, setPref } from './settings.js';
@@ -116,6 +117,7 @@ export function startApp() {
   attachInput(app);
   attachSettingsKeys(app);
   attachMinimap(app);
+  attachFastForward(app);
   applyPrefs(app);
 
   const resize = () =>
@@ -174,6 +176,7 @@ function installWorld(app, world, mode) {
   app.renderer.view = 'surface';
   app.compare = null;
   app.parallel = null;
+  app.skipping = false;
   app.tickDebt = 0;
   resetOnboarding(
     app,
@@ -291,6 +294,7 @@ function frame(app, now) {
     app.lastHud = now;
     renderHud(app);
     renderMinimap(app);
+    renderFastForward(app);
     renderInspector(app);
     renderHint(app);
   }

@@ -2,7 +2,7 @@
 
 ## Current state
 
-All 17 phases are built, plus a settings screen and world options. The game runs from `index.html` with no install and no network calls.
+All 17 phases are built, plus a settings screen, world options, three map sizes, a minimap and a skip for the founding wait. The game runs from `index.html` with no install and no network calls.
 
 ## Latest measured results
 
@@ -19,9 +19,6 @@ All 17 phases are built, plus a settings screen and world options. The game runs
 
 ## Known gaps
 
-- Daughter colonies almost always land at the map edge, because a flight outruns the map. In a probe of 10 seeds over 8 years, 7 of 8 were within 6 cells of the edge, and 1 sat on a blocked cell.
-- Dead colonies keep their slot, and the map holds 5 colonies ever, so a world can run out of room for daughters for good.
-- Map size is not offered as a world option, because a larger map is untested.
 - Leafcutter farming is rival only. The player cannot play as leafcutters.
 - Nuptial flights found daughter colonies on the same map. There is no larger persistent world.
 - The strategy comparison is a second, unseen colony plotted on the charts, not two views side by side.

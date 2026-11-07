@@ -527,6 +527,33 @@ try {
   if (params.winterSeverity !== 1.3) errors.push('the world preset did not reach the new colony');
   await page.evaluate(() => window.__formicary.setPref('world', { preset: 'standard', rivals: 2 }));
 
+  // Skipping the founding: it runs on the real loop, and stops by itself when there is news.
+  await page.click('button:has-text("Menu")');
+  await wait(page);
+  await page.click('[data-start="sandbox"]');
+  await page.waitForFunction(
+    () => window.__formicary.world?.colonies[0].counts.workers === 0,
+    null,
+    {
+      timeout: 60000,
+    },
+  );
+  await wait(page, 500);
+  await shot(page, '36-skip-button');
+  if (!(await page.isVisible('#skip'))) errors.push('no skip button for a founding queen');
+  await page.click('#skip');
+  await page.waitForFunction(() => window.__formicary.world.colonies[0].counts.workers > 0, null, {
+    timeout: 120000,
+  });
+  await wait(page, 600);
+  const afterSkip = await page.evaluate(() => {
+    const a = window.__formicary;
+    a.paused = true;
+    return { speed: a.speed, skipping: a.skipping };
+  });
+  if (afterSkip.speed !== 1 || afterSkip.skipping) errors.push('skipping did not stop by itself');
+  if (await page.isVisible('#skip')) errors.push('the skip button stayed after the first worker');
+
   // A bigger map: it opens, the minimap shows, and clicking the minimap moves the view.
   await page.click('button:has-text("Menu")');
   await wait(page);
@@ -552,13 +579,11 @@ try {
   });
   await wait(page, 400);
   await shot(page, '35-large-map-whole');
-  await page.click('button:has-text("Menu")');
-  await wait(page);
-  await page.selectOption('[data-world="map"]', 'standard');
 
   // The swarm, up close and running.
   await page.click('button:has-text("Menu")');
   await wait(page);
+  await page.selectOption('[data-world="map"]', 'standard');
   await page.selectOption('[data-world="preset"]', 'standard');
   await page.click('[data-start="swarm"]');
   await page.waitForFunction(() => window.__formicary.world?.scenario?.id === 'swarm', null, {

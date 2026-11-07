@@ -20,6 +20,7 @@
     "bench": "node tools/bench.js",
     "longrun": "node tools/longrun.js",
     "stretch": "node tools/stretch.js",
+    "bot": "node tools/bot.js",
     "grow": "npm run build && node tools/grow.js",
     "docs:tunables": "node tools/tunables-doc.js"
   },

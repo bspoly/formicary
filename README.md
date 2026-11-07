@@ -20,7 +20,7 @@ npm start
 
 You start with a lone queen sealed under the ground, living off her own body while she raises her first few workers. Press **Nest view** to see her. A short series of suggested experiments walks you through the rest, and you can dismiss it at any time.
 
-Time is slow at first. Try 8x.
+Time is slow at first: the first worker takes about 16 minutes at normal speed. Try 8x, or press **Skip to the first worker**, which runs those days quickly and hands back normal speed when she emerges.
 
 ### Your tools
 
@@ -64,6 +64,7 @@ The **Timelapse** button runs as fast as your machine can, for watching seasons 
 - **A lone queen**: sandbox, with every tool free.
 - **An established colony**: start with a working nest and sixty workers.
 - **Terrarium**: no interface and no goals. Watch it run itself.
+- **The map**: Standard is 256 cells across, Large is 512 and Huge is 768, with the same density of food and features at every size. Bigger maps have room for more colonies, and a minimap for finding your way around.
 - **The world**: on the main menu, choose Gentle, Standard or Harsh, and how many rivals. Advanced exposes every value in the simulation, and warns where testing saw colonies die. The options are saved with the colony, and scenarios keep their own rules.
 - **Design a species**: choose speed, strength, size, bite, toughness and boldness. Everything you ask for raises what every ant burns.
 - **Scenarios**: found a colony, survive a harsh winter, outcompete a rival, recover from a flood, hold off raiders, colonise the garden, live beside a gardener, or outlast a swarm of army ants.
@@ -86,7 +87,8 @@ Each of these is a rule an ant follows, not a behaviour that was written down. S
 - **Trophallaxis.** Ants share food by mouth. It also moves news and disease.
 - **Social immunity.** Ants groom each other, and sick ants walk away from the nest to die alone. Undertakers respond to the smell of death rather than to death itself, as Wilson showed with oleic acid.
 - **Army ant bridges** (Reid et al., 2015). An ant at the edge of water may step on and hold on, turning itself into ground. It lets go when traffic stops using it.
-- **Supercolonies.** Daughters of a nuptial flight smell like home, so they do not fight their parent or each other. Real invasive ants spread this way, when nestmate recognition stops marking a border.
+- **Foraging range.** Foragers from a big colony go further, as they do in real colonies, and pay for it in longer trips.
+- **Supercolonies.** Daughters of a nuptial flight smell like home, so they do not fight their parent or each other, and you cannot declare war on them. Real invasive ants spread this way, when nestmate recognition stops marking a border.
 - **Army ant bivouacs.** Army ants have no nest. The colony hangs together as a living camp, and every few days all of it moves on.
 - **Tandem running** (Franks and Richardson, 2006). In small colonies, where trails are too faint to work, one ant leads another, and waits when she falls behind.
 
@@ -104,7 +106,8 @@ Each of these is measured by a tool in this repository, not estimated.
 | Diary variety, with samples read by hand | [CHRONICLE.md](CHRONICLE.md), `npm run chronicle` |
 | Speed at 20,000 ants, simulation and rendering | [PERFORMANCE.md](PERFORMANCE.md), `npm run bench` |
 | Fifty-year runs, with invariants and memory checked | [LONGRUNS.md](LONGRUNS.md), `npm run longrun` |
-| Designed species and the harder scenarios, across many seeds | [STRETCH.md](STRETCH.md), `npm run stretch` |
+| Designed species, world presets, map sizes and the harder scenarios, across many seeds | [STRETCH.md](STRETCH.md), `npm run stretch` |
+| Whether each player tool actually helps, played by a bot on matching seeds | [BOT.md](BOT.md), `npm run bot` |
 | Route length against A* on random maps | `npm run trails` |
 | A real browser driven through every screen, with screenshots | `npm run playtest` |
 | A lone queen grown to a thriving colony in a browser, from `file://` | `npm run grow` |

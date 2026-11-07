@@ -6342,6 +6342,13 @@
       if (e.colony === 0) say(world, "fungusFarming", {}, true);
     },
     aphidsHerded(world, e) {
+      discover(
+        world,
+        "creature-aphid",
+        "Green aphid",
+        "Aphis hortorum",
+        "Soft, slow and full of sugar. Tended herds grow and give more honeydew, and ants will fight to keep them."
+      );
       if (e.colony === 0)
         say(
           world,
@@ -12272,7 +12279,7 @@
       done: (app) => app.seenNest
     },
     {
-      text: "Time is slow at first. Try speed 8x from the bar at the top, and watch the brood become workers.",
+      text: "Time is slow at first. The first worker takes about 16 minutes at normal speed. Try 8x from the bar at the top, or Skip to the first worker.",
       done: (app) => app.world.colonies[0].counts.workers >= 1
     },
     {
@@ -12367,6 +12374,37 @@
         )
       )
     );
+  }
+
+  // src/ui/fastforward.js
+  var SKIP_SPEED = 64;
+  var NORMAL_SPEED = 1;
+  var stillFounding = (world) => {
+    const c = world.colonies[0];
+    return c.stats.emerged === 0 && c.counts.workers === 0 && c.counts.queens > 0;
+  };
+  function attachFastForward(app) {
+    byId("skip").addEventListener("click", () => {
+      app.skipping = !app.skipping;
+      app.paused = false;
+      app.timelapse = false;
+      app.speed = app.skipping ? SKIP_SPEED : NORMAL_SPEED;
+    });
+  }
+  function renderFastForward(app) {
+    const button = byId("skip");
+    const world = app.world;
+    const founding = !!world && stillFounding(world);
+    if (app.skipping && !founding) {
+      app.skipping = false;
+      app.speed = NORMAL_SPEED;
+      if (world?.colonies[0].counts.workers > 0) app.toast("Your first worker has emerged.");
+    }
+    const show = founding && world.mode !== "terrarium" && !app.renderer.terrarium;
+    button.classList.toggle("hidden", !show);
+    if (show) {
+      button.textContent = app.skipping ? "Skipping. Back to normal speed" : "Skip to the first worker";
+    }
   }
 
   // src/ui/minimap.js
@@ -13203,6 +13241,7 @@
     attachInput(app);
     attachSettingsKeys(app);
     attachMinimap(app);
+    attachFastForward(app);
     applyPrefs(app);
     const resize = () => resizeRenderer(
       app.renderer,
@@ -13253,6 +13292,7 @@
     app.renderer.view = "surface";
     app.compare = null;
     app.parallel = null;
+    app.skipping = false;
     app.tickDebt = 0;
     resetOnboarding(
       app,
@@ -13359,6 +13399,7 @@
       app.lastHud = now;
       renderHud(app);
       renderMinimap(app);
+      renderFastForward(app);
       renderInspector(app);
       renderHint(app);
     }

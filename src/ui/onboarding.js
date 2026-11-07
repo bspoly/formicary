@@ -8,7 +8,7 @@ const STEPS = [
     done: (app) => app.seenNest,
   },
   {
-    text: 'Time is slow at first. Try speed 8x from the bar at the top, and watch the brood become workers.',
+    text: 'Time is slow at first. The first worker takes about 16 minutes at normal speed. Try 8x from the bar at the top, or Skip to the first worker.',
     done: (app) => app.world.colonies[0].counts.workers >= 1,
   },
   {

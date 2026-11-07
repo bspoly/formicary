@@ -268,6 +268,13 @@
         color: var(--good);
         width: 14px;
       }
+      #skip {
+        position: fixed;
+        left: 50%;
+        transform: translateX(-50%);
+        top: calc(var(--hud-h) + 16px);
+        z-index: 3;
+      }
       #minimap {
         position: fixed;
         left: 164px;
@@ -430,10 +437,13 @@
         font-size: 16px;
       }
       .noworld #hud,
+      .noworld #skip,
+      .noworld #minimap,
       .noworld #tools,
       .noworld #side,
       .terrarium #hud,
       .terrarium #tools,
+      .terrarium #skip,
       .terrarium #minimap,
       .terrarium #side,
       .terrarium #inspector,
@@ -509,6 +519,7 @@
     <div id="hud"></div>
     <div id="tools"></div>
     <canvas id="minimap" class="hidden" aria-label="Map of the garden"></canvas>
+    <button id="skip" class="hidden"></button>
     <div id="side">
       <div id="tabs"></div>
       <div id="panel"></div>

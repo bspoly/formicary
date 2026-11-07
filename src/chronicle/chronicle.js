@@ -319,6 +319,13 @@ const HANDLERS = {
     if (e.colony === 0) say(world, 'fungusFarming', {}, true);
   },
   aphidsHerded(world, e) {
+    discover(
+      world,
+      'creature-aphid',
+      'Green aphid',
+      'Aphis hortorum',
+      'Soft, slow and full of sugar. Tended herds grow and give more honeydew, and ants will fight to keep them.',
+    );
     if (e.colony === 0)
       say(
         world,
