@@ -318,6 +318,14 @@ async function savesPanel(panel, app) {
   }
 }
 
+function drawCharts(app) {
+  const compare = app.parallel
+    ? { name: app.parallel.name, history: app.parallel.world.stats.history }
+    : app.compare;
+  clear(app.ui.chartBody);
+  renderChartsPanel(app.ui.chartBody, app.world, compare);
+}
+
 /** `force` rebuilds the panel. Otherwise only panels that are safe to redraw while read update. */
 export function refreshPanel(app, force) {
   if (!app.world) return;
@@ -333,20 +341,25 @@ export function refreshPanel(app, force) {
     if (app.tab === 'chronicle' && app.chronicleSeen === app.world.chronicle.entries.length) return;
   }
   const scroll = panel.scrollTop;
+  if (!force && app.tab === 'charts' && app.ui.chartBody?.isConnected) {
+    // Only the charts redraw. Rebuilding the button as well would lose a click that lands mid-redraw.
+    drawCharts(app);
+    panel.scrollTop = scroll;
+    return;
+  }
   clear(panel);
   if (app.tab === 'colony') colonyPanel(panel, app);
   else if (app.tab === 'charts') {
-    const compare = app.parallel
-      ? { name: app.parallel.name, history: app.parallel.world.stats.history }
-      : app.compare;
+    app.ui.chartBody = el('div', {});
     panel.append(
       el(
         'button',
         { on: { click: () => (app.parallel ? app.stopParallel() : app.startParallel()) } },
         app.parallel ? 'Stop the parallel colony' : 'Start a parallel colony from here',
       ),
+      app.ui.chartBody,
     );
-    renderChartsPanel(panel, app.world, compare);
+    drawCharts(app);
   } else if (app.tab === 'chronicle') {
     chroniclePanel(panel, app);
     app.chronicleSeen = app.world.chronicle.entries.length;

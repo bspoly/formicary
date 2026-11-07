@@ -99,6 +99,10 @@ Task allocation uses the fixed response-threshold model of Bonabeau, Theraulaz a
 - When an ant is between jobs it may reconsider. It engages task `j` with probability `s_j^2 / (s_j^2 + t_j^2)`, and performing a task slowly lowers the threshold for it while others rise.
 - There is exactly one function that changes an ant's task, `reconsiderTask` in `src/ants/tasks.js`. Nothing else may write the task field for a living worker. A test enforces this.
 
+### Recruitment
+
+Trails tell an ant where others went, not whether it was worth it, so trails alone lock a colony to whatever it found first. A returning forager therefore reports its trip: the load quality divided by trip length plus a fixed overhead, kept in a short ring of recent reports. On departure an ant may hear of something better than it remembers and switch, or may set out as an explorer with no memory at all. Paint draws the curious, in proportion to how well the player's paint has paid off. See `src/ants/recruitment.js`.
+
 The dashboard only multiplies stimuli. So a player who wants more foragers makes food feel scarcer to the colony, and the colony drifts in that direction as fast as ants change roles.
 
 ## 5. Food and energy economy
@@ -127,9 +131,9 @@ The ledger uses Float64 for both sides and is checked by property tests. Food en
 - **Where to dig.** When a digger finds no open work it perceives the colony's greatest unmet chamber need, samples candidate sites, and scores them by depth preference for that chamber type, soil hardness, distance to the nearest tunnel, closeness to other chambers, water table, moisture and player marks. It lays down a dig plan (the stigmergic dig mark). Others find work on that plan through the frontier distance map. The player's marks are strong bias, but only if there are diggers and a need.
 - **Chamber needs.** Nursery: brood per cell. Storage: food per cell. Queen: exists. Waste: waste load. Graveyard: corpses. Hibernation: autumn and population. Guard: alarm history. Fungus: substrate seen.
 - **Connectivity.** After every topology change a flood fill runs from the entrances. A chamber that cannot be reached is marked collapsed, and any ants left inside are killed (cause: entombed). That is what keeps the connectivity invariant true.
-- **Cave-ins.** Each day, each chamber may suffer a roof fall with probability rising with span, moisture and weak soil, and falling with strength. Ants under falling soil die.
+- **Cave-ins.** Each day, each chamber may suffer a roof fall with probability rising with span, moisture and weak soil, and falling with strength. Ants under falling soil die, except a queen, who is bruised and scrambles clear unless the whole room is gone. Doorways are braced by traffic and fall last, so a roof fall alone does not seal a room, and diggers treat the rubble as work to repair.
 - **Climate.** Soil temperature follows a damped seasonal wave with depth: `T(d) = Tmean + A * exp(-d / D) * sin(season - d / D)`. Ants add warmth, ventilation moves air temperature towards the surface. Humidity rises with soil moisture and falls near ventilation. Brood development and fungus depend on both. Nurses move brood towards the warmest suitable chamber.
-- **Flooding.** Surface water at an entrance pours in. Water runs down through air cells and drains slowly through the soil. Ants in deep water drown unless they get out, and alarmed ants carry brood up.
+- **Flooding.** Surface water at an entrance pours in. Water runs down through air cells and drains slowly through the soil. Ants in deep water drown unless they get out, and alarmed ants carry brood up. A founding nest has no open door and cannot flood.
 
 ## 7. Surface ecology
 
@@ -137,11 +141,17 @@ The ledger uses Float64 for both sides and is checked by property tests. Food en
 - **Resources.** Seeds, dead insects, fruit, nectar, honeydew, fungus substrate and human scraps, each with quality, spoilage, regrowth, and carry mode (single, group carry, cut).
 - **Weather.** A daily weather choice by season, a diurnal temperature curve, wind, rain and moisture, drought and floods. Winter dormancy follows from temperature.
 - **Hazards.** A table-driven set with common agent rules: spiders, beetles, birds, lizards, antlions, mites, parasitic flies, fungal spores, pesticide, a gardener's foot, a hose and a lawnmower.
-- **Rivals.** Real agents on the surface with their own chemical fields and identity scent. Their underground life is modelled as an abstract home (stores, cohort brood, queen health). This keeps the map full of real competition at a fraction of the cost of extra nests. Strategies: raider, fast forager, leafcutter, slave-maker and big-bodied territorial.
+- **Rivals.** Real agents on the surface with their own chemical fields and identity scent. Their underground life is modelled as an abstract home (stores, cohort brood, queen health). This keeps the map full of real competition at a fraction of the cost of extra nests. Strategies: raider, fast forager, leafcutter, slave-maker, big-bodied territorial, and army ants, which have no fixed home and move their bivouac every few days. A daughter colony from a nuptial flight is kin: it does not fight its parent or its sisters, which is how a supercolony forms.
+- **Tended gardens.** In the human scenario people spill sugar and scraps near the path, and a gardener turns up with pesticide, a foot, a hose or a mower.
+- **Long-run ecology.** The resource list has a hard cap, and the stalest pile makes room. Without this, slow-spoiling food silted the map up and starved colonies years later.
 
 ## 8. Player tools
 
 Every tool is a command applied at tick start with full validation. No tool can place an ant, create stored food, or assign a task. See `src/player/commands.js`.
+
+**Designed species.** `designSpecies` clamps each chosen trait to its range and returns overrides. Every step above the standard raises a metabolism multiplier, and every step below lowers it, down to a floor. A colony stores only its overrides, and a save rebuilds the species from the table and those.
+
+**Parallel colonies.** The Charts tab can start an exact copy of the world, which then runs in step with no further input. Anything the player does is the only difference between the two, and the chart plots both.
 
 ## 9. Save format
 
@@ -159,29 +169,29 @@ A save is `{magic, version, checksum, world}`, where typed arrays are stored as 
 | `depositDecay` | pheromone | 260 | 40 | 2000 | Steps over which deposit strength falls by 1/e. This creates the shorter-path advantage. |
 | `senseK` | pheromone | 0.15 | 0.01 | 3 | Choice function constant. Low: follow weak trails. High: ignore weak trails. |
 | `antSpeed` | movement | 0.7 | 0.2 | 1.4 | Worker speed in cells per tick. Sets trips per day and so food income. |
-| `turnNoise` | movement | 0.32 | 0.02 | 1.5 | Random heading noise. Low: loyal, slow to explore. High: ants lose trails. |
+| `turnNoise` | movement | 0.24 | 0.02 | 1.5 | Random heading noise. Low: loyal, slow to explore. High: ants lose trails. |
 | `senseAngle` | movement | 0.62 | 0.2 | 1.3 | Angle between sensors. Wide: follows curves but zigzags. |
-| `senseDist` | movement | 3 | 1 | 8 | How far ahead an ant smells. Long: smoother trails, can cut corners. |
+| `senseDist` | movement | 5 | 1 | 8 | How far ahead an ant smells. Long: smoother trails, can cut corners. |
 | `vectorWeight` | movement | 0.35 | 0 | 1 | Weight of path integration when returning. 0: trail only. 1: straight line home. |
-| `searchRadius` | movement | 90 | 20 | 220 | How far an ant strays before giving up and turning home. |
-| `loadCapacity` | foraging | 1 | 0.3 | 3 | Food carried per trip. Direct multiplier on food income. |
+| `searchRadius` | movement | 130 | 20 | 220 | How far an ant strays before giving up and turning home. |
+| `loadCapacity` | foraging | 2 | 0.5 | 5 | Food carried per trip. Direct multiplier on food income. |
 | `qualityWeight` | foraging | 1.2 | 0 | 3 | How strongly food quality scales the trail. 0: all food looks alike. |
 | `resourceAbundance` | foraging | 1 | 0.1 | 4 | Food appearing in the world. The main carrying-capacity control. |
 | `tandemRate` | foraging | 0.25 | 0 | 1 | Chance a successful small-colony forager leads a tandem run. |
 | `forageNightFactor` | foraging | 0.25 | 0 | 1 | Foraging activity at night relative to day. |
-| `metabolism` | metabolism | 0.00042 | 0.0001 | 0.002 | Food burned per worker per tick. 0.00042 is about 4 days per unit. |
-| `starveRate` | metabolism | 0.002 | 0.0002 | 0.02 | Health lost per tick with an empty crop. |
+| `metabolism` | metabolism | 0.00035 | 0.0001 | 0.002 | Food burned per worker per tick. 0.00042 is about 4 days per unit. |
+| `starveRate` | metabolism | 0.0005 | 0.0002 | 0.02 | Health lost per tick with an empty crop. |
 | `spoilRate` | metabolism | 0.00003 | 0 | 0.0005 | Wet food spoilage per tick in storage. |
 | `dormancyMetabolism` | metabolism | 0.14 | 0.02 | 0.7 | Metabolism multiplier while dormant. High: winter eats the stores. |
-| `eggRate` | lifecycle | 7 | 0.5 | 60 | Eggs per day from a mature well-fed queen. |
+| `eggRate` | lifecycle | 7 | 2 | 60 | Eggs per day from a mature well-fed queen. |
 | `broodSpeed` | lifecycle | 1 | 0.25 | 3 | Brood development speed multiplier. |
-| `larvaFood` | lifecycle | 1.3 | 0.3 | 5 | Food a larva needs to pupate. High: growth is expensive. |
+| `larvaFood` | lifecycle | 1.3 | 0.3 | 3 | Food a larva needs to pupate. High: growth is expensive. |
 | `workerLifespan` | lifecycle | 65 | 15 | 300 | Mean worker lifespan in days. Sets the steady population. |
 | `queenLifespan` | lifecycle | 15 | 2 | 40 | Mean queen lifespan in years. |
 | `soldierFraction` | lifecycle | 0.06 | 0 | 0.5 | Base chance a larva becomes a soldier. Soldiers defend but do not gather. |
 | `thresholdNoise` | tasks | 0.28 | 0 | 1 | Individual variation in thresholds. 0: all ants respond alike, tasks switch in lurches. |
 | `taskReinforce` | tasks | 0.0035 | 0 | 0.03 | How quickly doing a task makes an ant a specialist. |
-| `taskPeriod` | tasks | 90 | 10 | 600 | Ticks between task reconsiderations. High: a slow to adapt colony. |
+| `taskPeriod` | tasks | 70 | 10 | 600 | Ticks of rest between jobs, and the scale of every shift. High: a slow to adapt colony. |
 | `forageDrive` | tasks | 1 | 0.2 | 4 | Base stimulus to forage. |
 | `nurseDrive` | tasks | 1 | 0.2 | 4 | Base stimulus to nurse. |
 | `digDrive` | tasks | 1 | 0.1 | 4 | Base stimulus to dig. High: sprawling nests and fewer foragers. |
@@ -190,12 +200,12 @@ A save is `{magic, version, checksum, world}`, where typed arrays are stored as 
 | `diseaseProgress` | disease | 0.00012 | 0.00001 | 0.002 | Infection growth per tick. High: faster deaths. |
 | `groomEffect` | disease | 0.05 | 0 | 0.3 | Infection removed by a grooming contact. |
 | `digRate` | nest | 0.09 | 0.01 | 0.6 | Soil work per tick by a digger. High: fast nest growth. |
-| `caveInRisk` | nest | 0.012 | 0 | 0.2 | Daily base chance of roof falls in a wide chamber. |
+| `caveInRisk` | nest | 0.008 | 0 | 0.2 | Daily base chance of roof falls in a wide chamber. |
 | `moistureGain` | nest | 0.5 | 0 | 2 | How quickly rain soaks into the nest soil. |
 | `floodRate` | nest | 0.25 | 0 | 1.5 | Water entering the nest from a flooded entrance. |
 | `hazardRate` | hazards | 1 | 0 | 5 | Multiplier on hazard appearances. |
 | `predatorStrength` | hazards | 1 | 0.2 | 4 | Multiplier on predator health and kill rate. |
-| `antAttack` | combat | 0.03 | 0.005 | 0.2 | Damage per tick by a worker in a fight. Soldiers multiply it. |
+| `antAttack` | combat | 0.02 | 0.005 | 0.2 | Damage per tick by a worker in a fight. Soldiers multiply it. |
 | `rivalGrowth` | rivals | 1 | 0 | 4 | Multiplier on rival colony growth. |
 | `rivalAggression` | rivals | 1 | 0 | 4 | Multiplier on rival raid frequency. |
 | `rainFrequency` | weather | 1 | 0 | 4 | Multiplier on rain probability. High: washed-out trails and floods. |

@@ -681,7 +681,7 @@ export function enterNest(world, i, entrance) {
 }
 
 /** Departure to the surface. `state` is what the ant will do up there. */
-export function exitNest(world, i, state) {
+function exitNest(world, i, state) {
   const A = world.ants;
   const colony = world.colonies[A.colony[i]];
   const here = A.x[i] | 0;

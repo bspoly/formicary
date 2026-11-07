@@ -125,6 +125,21 @@ test('supercolonies: a daughter is kin, and kin do not fight', () => {
   assert.equal(daughter.deaths[3], 0, 'and none in the daughter colony');
 });
 
+test('a daughter keeps her altered species through a save', () => {
+  // Regression: daughters lost their overrides on load, and came back with the parent's limits.
+  const world = calmWorld({ workers: 60 });
+  world.flags.rivals = true;
+  const daughter = foundDaughterColony(world, world.colonies[0], 190, 128);
+  assert.equal(daughter.species.maxPopulation, 400);
+  assert.equal(daughter.parent, 0);
+  const copy = deserialiseWorld(serialiseWorld(world));
+  const back = copy.colonies[daughter.id];
+  assert.equal(back.species.maxPopulation, 400);
+  assert.equal(back.parent, 0);
+  assert.equal(copy.hasKin, true);
+  assert.ok(areKin(copy, copy.colonies[0], back));
+});
+
 test('supercolonies: rivals still fight the same family', () => {
   const world = calmWorld({
     workers: 100,

@@ -399,6 +399,20 @@ try {
   await page.click('[data-tab="charts"]');
   await wait(page, 300);
   await advance(page, 600);
+  // The charts redraw while the game runs, and a button that was rebuilt each time would lose clicks.
+  await page.evaluate(() => {
+    const b = [...document.querySelectorAll('#panel button')].find((x) =>
+      x.textContent.includes('parallel'),
+    );
+    b.dataset.same = 'yes';
+    window.__formicary.paused = false;
+  });
+  await wait(page, 2500);
+  const stable = await page.evaluate(() => {
+    window.__formicary.paused = true;
+    return !!document.querySelector('#panel button[data-same="yes"]');
+  });
+  if (!stable) errors.push('the charts tab rebuilt its button while the game ran');
   await page.click('button:has-text("Start a parallel colony")');
   await wait(page, 300);
   await advance(page, 600 * 3);

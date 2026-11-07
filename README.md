@@ -61,11 +61,14 @@ The **Timelapse** button runs as fast as your machine can, for watching seasons 
 - **A lone queen**: sandbox, with every tool free.
 - **An established colony**: start with a working nest and sixty workers.
 - **Terrarium**: no interface and no goals. Watch it run itself.
-- **Scenarios**: found a colony, survive a harsh winter, outcompete a rival, recover from a flood, hold off raiders, colonise the garden, or live beside a gardener.
+- **Design a species**: choose speed, strength, size, bite, toughness and boldness. Everything you ask for raises what every ant burns.
+- **Scenarios**: found a colony, survive a harsh winter, outcompete a rival, recover from a flood, hold off raiders, colonise the garden, live beside a gardener, or outlast a swarm of army ants.
 
 The Goals tab tracks discoveries, which cannot be bought and appear when the colony starts doing a thing, and achievements. The Species tab fills in as your ants meet other creatures. The Chronicle tab is a diary the game writes for you.
 
 **Saves and branches.** The Saves tab can save, export, import and branch. A branch keeps this exact moment, so that you can go back and try something else, then plot both futures on the same chart.
+
+**Parallel colonies.** The Charts tab can start a copy of your colony that runs alongside the real one, untouched. Whatever you do from then on is the only difference between them, and the chart shows what it was worth.
 
 ## The science behind it
 
@@ -79,6 +82,8 @@ Each of these is a rule an ant follows, not a behaviour that was written down. S
 - **Trophallaxis.** Ants share food by mouth. It also moves news and disease.
 - **Social immunity.** Ants groom each other, and sick ants walk away from the nest to die alone. Undertakers respond to the smell of death rather than to death itself, as Wilson showed with oleic acid.
 - **Army ant bridges** (Reid et al., 2015). An ant at the edge of water may step on and hold on, turning itself into ground. It lets go when traffic stops using it.
+- **Supercolonies.** Daughters of a nuptial flight smell like home, so they do not fight their parent or each other. Real invasive ants spread this way, when nestmate recognition stops marking a border.
+- **Army ant bivouacs.** Army ants have no nest. The colony hangs together as a living camp, and every few days all of it moves on.
 - **Tandem running** (Franks and Richardson, 2006). In small colonies, where trails are too faint to work, one ant leads another, and waits when she falls behind.
 
 Calendar times are compressed. A year is 40 in-game days, so a worker lives about a year and a half and a queen about fifteen. The ratios are kept, not the absolute times.
@@ -95,8 +100,10 @@ Each of these is measured by a tool in this repository, not estimated.
 | Diary variety, with samples read by hand | [CHRONICLE.md](CHRONICLE.md), `npm run chronicle` |
 | Speed at 20,000 ants, simulation and rendering | [PERFORMANCE.md](PERFORMANCE.md), `npm run bench` |
 | Fifty-year runs, with invariants and memory checked | [LONGRUNS.md](LONGRUNS.md), `npm run longrun` |
+| Designed species and the harder scenarios, across many seeds | [STRETCH.md](STRETCH.md), `npm run stretch` |
 | Route length against A* on random maps | `npm run trails` |
 | A real browser driven through every screen, with screenshots | `npm run playtest` |
+| A lone queen grown to a thriving colony in a browser, from `file://` | `npm run grow` |
 
 ## For developers
 

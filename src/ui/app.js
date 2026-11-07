@@ -101,6 +101,7 @@ export function startApp() {
   app.step = () => {
     app.paused = true;
     if (app.world) stepWorld(app.world);
+    if (app.parallel) stepWorld(app.parallel.world);
   };
   app.resumeAudio = () => resumeAudio(app.audio);
 

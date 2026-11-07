@@ -11822,6 +11822,11 @@
       );
     }
   }
+  function drawCharts(app) {
+    const compare = app.parallel ? { name: app.parallel.name, history: app.parallel.world.stats.history } : app.compare;
+    clear(app.ui.chartBody);
+    renderChartsPanel(app.ui.chartBody, app.world, compare);
+  }
   function refreshPanel(app, force) {
     if (!app.world) return;
     const panel = byId("panel");
@@ -11836,18 +11841,24 @@
       if (app.tab === "chronicle" && app.chronicleSeen === app.world.chronicle.entries.length) return;
     }
     const scroll = panel.scrollTop;
+    if (!force && app.tab === "charts" && app.ui.chartBody?.isConnected) {
+      drawCharts(app);
+      panel.scrollTop = scroll;
+      return;
+    }
     clear(panel);
     if (app.tab === "colony") colonyPanel(panel, app);
     else if (app.tab === "charts") {
-      const compare = app.parallel ? { name: app.parallel.name, history: app.parallel.world.stats.history } : app.compare;
+      app.ui.chartBody = el("div", {});
       panel.append(
         el(
           "button",
           { on: { click: () => app.parallel ? app.stopParallel() : app.startParallel() } },
           app.parallel ? "Stop the parallel colony" : "Start a parallel colony from here"
-        )
+        ),
+        app.ui.chartBody
       );
-      renderChartsPanel(panel, app.world, compare);
+      drawCharts(app);
     } else if (app.tab === "chronicle") {
       chroniclePanel(panel, app);
       app.chronicleSeen = app.world.chronicle.entries.length;
@@ -12103,6 +12114,7 @@
     app.step = () => {
       app.paused = true;
       if (app.world) stepWorld(app.world);
+      if (app.parallel) stepWorld(app.parallel.world);
     };
     app.resumeAudio = () => resumeAudio(app.audio);
     buildMenu(app);
