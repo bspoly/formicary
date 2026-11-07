@@ -26,6 +26,13 @@ import { makeGrainTile, renderSoil, renderTerrain } from './textures.js';
 
 const TERRAIN_SCALE = 6;
 const NEST_ANT_SCALE = 0.72;
+const PLAIN_BELOW_FPS = 42;
+const FANCY_ABOVE_FPS = 57;
+const PLAIN_AFTER_FRAMES = 45;
+const FANCY_AFTER_FRAMES = 600;
+const MIP_SMALLEST_SCALE = 1.5;
+/** How much softer than one texel per pixel is acceptable. Above 1 trades crispness for speed. */
+const MIP_SOFTNESS = 1;
 const GRAIN_FROM_ZOOM = 7;
 const GRAIN_ALPHA = 0.3;
 const SOIL_SCALE = 6;
@@ -58,6 +65,8 @@ export function createRenderer(canvas) {
     frame: 0,
     drops: [],
     terrarium: false,
+    plain: false,
+    slowFrames: 0,
     width: canvas.width,
     height: canvas.height,
     dpr: 1,
@@ -68,7 +77,7 @@ export function createRenderer(canvas) {
 
 /** Rebuilds the static textures for a new world. Expensive, so only on new game or load. */
 export function attachWorld(r, world) {
-  r.terrain = renderTerrain(world.surface, TERRAIN_SCALE);
+  r.terrain = makeMips(renderTerrain(world.surface, TERRAIN_SCALE), TERRAIN_SCALE);
   r.terrainWorld = world;
   r.terrainBarrierStamp = 0;
   const colony = world.colonies[0];
@@ -123,12 +132,75 @@ function clampCamera(r, world) {
   }
 }
 
+/**
+ * Full-screen blending is cheap on a GPU and slow without one, and which of those a player has
+ * cannot be known in advance. So the renderer watches its own frame times, and sheds the three
+ * purely decorative effects when it is struggling. The hysteresis stops it flickering between modes.
+ */
+export function adaptQuality(r, fps) {
+  if (fps < PLAIN_BELOW_FPS) r.slowFrames++;
+  else if (fps > FANCY_ABOVE_FPS) r.slowFrames = Math.max(-FANCY_AFTER_FRAMES, r.slowFrames - 1);
+  if (r.slowFrames > PLAIN_AFTER_FRAMES) {
+    r.plain = true;
+    r.slowFrames = 0;
+  } else if (r.slowFrames <= -FANCY_AFTER_FRAMES) {
+    r.plain = false;
+    r.slowFrames = 0;
+  }
+}
+
 /** Converts a screen position to world cells in the current view. */
 export function screenToWorld(r, sx, sy, cam) {
   return {
     x: (sx - r.width / 2) / cam.z + cam.x,
     y: (sy - r.height / 2) / cam.z + cam.y,
   };
+}
+
+/**
+ * A chain of ever smaller copies of the ground. Shrinking a large image to fit the screen, every
+ * frame, costs far more than everything else on the surface put together.
+ */
+function makeMips(base, scale) {
+  const levels = [{ canvas: base, scale }];
+  let last = base;
+  let s = scale;
+  while (s > MIP_SMALLEST_SCALE) {
+    s /= 2;
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.ceil(last.width / 2);
+    canvas.height = Math.ceil(last.height / 2);
+    const ctx = canvas.getContext('2d');
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(last, 0, 0, canvas.width, canvas.height);
+    levels.push({ canvas, scale: s });
+    last = canvas;
+  }
+  return levels;
+}
+
+/** Draws only the part of the ground on screen, from the smallest copy that is still sharp. */
+function drawTerrain(ctx, r, world, view) {
+  let level = r.terrain[0];
+  for (const m of r.terrain) if (m.scale >= view.z / r.dpr / MIP_SOFTNESS) level = m;
+  const s = world.surface;
+  const x0 = Math.max(0, -view.ox / view.z);
+  const y0 = Math.max(0, -view.oy / view.z);
+  const x1 = Math.min(s.w, (view.w - view.ox) / view.z);
+  const y1 = Math.min(s.h, (view.h - view.oy) / view.z);
+  ctx.imageSmoothingEnabled = true;
+  ctx.drawImage(
+    level.canvas,
+    x0 * level.scale,
+    y0 * level.scale,
+    (x1 - x0) * level.scale,
+    (y1 - y0) * level.scale,
+    x0 * view.z + view.ox,
+    y0 * view.z + view.oy,
+    (x1 - x0) * view.z,
+    (y1 - y0) * view.z,
+  );
 }
 
 function drawGroundImage(ctx, r, img, world, view, alpha = 1, composite = 'source-over') {
@@ -150,7 +222,7 @@ function renderSurface(r, world) {
     w: r.width,
     h: r.height,
   };
-  drawGroundImage(ctx, r, r.terrain, world, view);
+  drawTerrain(ctx, r, world, view);
 
   // Barriers change after the static terrain was rendered, so they are drawn on top.
   const s = world.surface;
@@ -191,7 +263,7 @@ function renderSurface(r, world) {
 
 /** Fine detail at macro range, fixed to the ground so that it pans with it. */
 function drawGrain(r, ctx, view) {
-  if (view.z < GRAIN_FROM_ZOOM) return;
+  if (r.plain || view.z < GRAIN_FROM_ZOOM) return;
   r.grain = r.grain ?? ctx.createPattern(makeGrainTile(), 'repeat');
   r.grain.setTransform(new DOMMatrix().translate(view.ox, view.oy).scale(view.z / GRAIN_FROM_ZOOM));
   ctx.save();
@@ -281,7 +353,7 @@ function drawGhost(r, ctx, view) {
 /** Time of day, rain, and the macro lens: vignette plus soft focus at the top and bottom. */
 function atmosphere(r, world) {
   const ctx = r.ctx;
-  softFocus(r);
+  if (!r.plain) softFocus(r);
   const light = daylight(world.tick);
   const w = world.weather;
   const dark = (1 - light) * 0.5 + w.rain * 0.14;
@@ -289,7 +361,7 @@ function atmosphere(r, world) {
     ctx.fillStyle = `rgba(18,24,56,${dark})`;
     ctx.fillRect(0, 0, r.width, r.height);
   }
-  if (light > 0.1 && w.rain < 0.3 && dark < 0.2) {
+  if (!r.plain && light > 0.1 && w.rain < 0.3 && dark < 0.2) {
     ctx.save();
     ctx.globalCompositeOperation = 'soft-light';
     ctx.fillStyle = `rgba(255,226,170,${0.26 * light})`;

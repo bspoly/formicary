@@ -3789,7 +3789,7 @@
     const cell = (A.y[i] | 0) * nest.w + (A.x[i] | 0);
     const nav = world.cache.nav;
     if (nav) {
-      if (nest.water[cell] > QUEEN_FLEES_WATER) {
+      if (nest.water[cell] > QUEEN_FLEES_WATER && cell >= nest.w && nest.water[cell - nest.w] < nest.water[cell]) {
         walkOnMap(world, i, nest, nav[CH_ENTRANCE]);
         return;
       }
@@ -6250,6 +6250,7 @@
       addResource(world, f.kind ?? "seed", f.x, f.y, f.amount ?? 200, f);
     const rivals = opts.rivals ?? 2;
     if (world.flags.rivals && rivals > 0) placeRivals(world, Math.min(rivals, MAX_RIVALS));
+    updateCounts(world);
     return world;
   }
 
@@ -7416,8 +7417,9 @@
     const { w, h, soil, water } = nest;
     const rate = world.params.floodRate;
     let inflow = false;
+    const sealed = colony.stats.emerged === 0 && colony.counts.workers === 0;
     for (const e of nest.entrances) {
-      if (!e.open) continue;
+      if (!e.open || sealed) continue;
       const cx = Math.round(e.sx);
       const cy = Math.round(e.sy);
       let wet = 0;
@@ -8159,19 +8161,13 @@
       }
     }
     const gasterX = -thoraxL - gasterR * 0.9;
-    const gradient = ctx.createRadialGradient(
-      gasterX + gasterR * 0.2,
-      -gasterR * 0.3,
-      0.2,
-      gasterX,
-      0,
-      gasterR * 1.15
-    );
-    gradient.addColorStop(0, shade(base, 1.9));
-    gradient.addColorStop(1, base);
-    ctx.fillStyle = gradient;
+    ctx.fillStyle = base;
     ctx.beginPath();
     ctx.ellipse(gasterX, 0, gasterR * 1.15, gasterR * 0.85, 0, 0, 6.3);
+    ctx.fill();
+    ctx.fillStyle = shade(base, 1.9);
+    ctx.beginPath();
+    ctx.ellipse(gasterX + gasterR * 0.15, -gasterR * 0.25, gasterR * 0.55, gasterR * 0.3, 0, 0, 6.3);
     ctx.fill();
     ctx.fillStyle = base;
     ctx.beginPath();
@@ -8285,7 +8281,9 @@
   }
 
   // src/render/antlayer.js
-  var MAX_BODIES = 5e3;
+  var MAX_DETAILED = 700;
+  var MAX_BODIES = 3e3;
+  var MAX_DASHES = 8e3;
   var LADEN_COLOUR = "#e8c56a";
   var FIGHT_COLOUR = "#e0523a";
   var QUEEN_RING = "rgba(255,220,130,0.55)";
@@ -8332,7 +8330,7 @@
       else buckets.normal[A.colony[i]][counts[A.colony[i]]++] = i;
     }
     const az = z * (view.antScale ?? 1);
-    const useDetail = z >= LOD_BODY && visible <= MAX_BODIES;
+    const useDetail = z >= LOD_BODY && visible <= MAX_DETAILED;
     const useBody = !useDetail && z >= LOD_DOT && visible <= MAX_BODIES;
     if (useDetail) {
       for (let c = 0; c < colonies; c++) {
@@ -8396,10 +8394,20 @@
       drawGroup(buckets.laden, ladenCount, LADEN_COLOUR);
       drawGroup(buckets.fight, fightCount, FIGHT_COLOUR);
     } else {
+      const crowded = visible > MAX_DASHES;
+      const dot = Math.max(1, z * 0.6);
       const len = Math.max(1, z * 0.9);
       const width = Math.max(1, z * 0.5);
       const stroke = (list, n, colour) => {
         if (!n) return;
+        if (crowded) {
+          ctx.fillStyle = colour;
+          for (let k = 0; k < n; k++) {
+            const i = list[k];
+            ctx.fillRect(A.x[i] * z + ox, A.y[i] * z + oy, dot, dot);
+          }
+          return;
+        }
         ctx.strokeStyle = colour;
         ctx.lineWidth = width;
         ctx.beginPath();
@@ -8658,13 +8666,30 @@
       }
     }
   }
+  var SPRITE_DETAIL_ZOOM = 4;
   var rng = (a, b) => {
     const v = Math.sin(a * 127.1 + b * 311.7) * 43758.5453;
     return v - Math.floor(v);
   };
+  var FAR_COLOURS = {
+    seed: "#c49c60",
+    insect: "#3a3022",
+    fruit: "#b23d33",
+    nectar: "#f3c7da",
+    honeydew: "#a8c868",
+    substrate: "#7a9a46",
+    scraps: "#e0cc9c"
+  };
   function drawResource(ctx, r, zoom, tick) {
     const size = r.radius * zoom;
     const load = Math.min(1, r.amount / Math.max(1, r.max));
+    if (zoom < SPRITE_DETAIL_ZOOM) {
+      ctx.fillStyle = FAR_COLOURS[r.kind] ?? "#c49c60";
+      ctx.beginPath();
+      ctx.arc(r.x * zoom, r.y * zoom, Math.max(1.5, size * (0.5 + 0.5 * load)), 0, 6.3);
+      ctx.fill();
+      return;
+    }
     ctx.save();
     ctx.translate(r.x * zoom, r.y * zoom);
     ctx.fillStyle = "rgba(20,12,4,0.22)";
@@ -9238,6 +9263,12 @@
   // src/render/renderer.js
   var TERRAIN_SCALE = 6;
   var NEST_ANT_SCALE = 0.72;
+  var PLAIN_BELOW_FPS = 42;
+  var FANCY_ABOVE_FPS = 57;
+  var PLAIN_AFTER_FRAMES = 45;
+  var FANCY_AFTER_FRAMES = 600;
+  var MIP_SMALLEST_SCALE = 1.5;
+  var MIP_SOFTNESS = 1;
   var GRAIN_FROM_ZOOM = 7;
   var GRAIN_ALPHA = 0.3;
   var SOIL_SCALE = 6;
@@ -9269,6 +9300,8 @@
       frame: 0,
       drops: [],
       terrarium: false,
+      plain: false,
+      slowFrames: 0,
       width: canvas.width,
       height: canvas.height,
       dpr: 1,
@@ -9277,7 +9310,7 @@
     };
   }
   function attachWorld(r, world) {
-    r.terrain = renderTerrain(world.surface, TERRAIN_SCALE);
+    r.terrain = makeMips(renderTerrain(world.surface, TERRAIN_SCALE), TERRAIN_SCALE);
     r.terrainWorld = world;
     r.terrainBarrierStamp = 0;
     const colony = world.colonies[0];
@@ -9329,11 +9362,61 @@
       cn.y = Math.max(hh - SKY_HEIGHT_CELLS, Math.min(nest.h - hh, cn.y));
     }
   }
+  function adaptQuality(r, fps) {
+    if (fps < PLAIN_BELOW_FPS) r.slowFrames++;
+    else if (fps > FANCY_ABOVE_FPS) r.slowFrames = Math.max(-FANCY_AFTER_FRAMES, r.slowFrames - 1);
+    if (r.slowFrames > PLAIN_AFTER_FRAMES) {
+      r.plain = true;
+      r.slowFrames = 0;
+    } else if (r.slowFrames <= -FANCY_AFTER_FRAMES) {
+      r.plain = false;
+      r.slowFrames = 0;
+    }
+  }
   function screenToWorld(r, sx, sy, cam) {
     return {
       x: (sx - r.width / 2) / cam.z + cam.x,
       y: (sy - r.height / 2) / cam.z + cam.y
     };
+  }
+  function makeMips(base, scale) {
+    const levels = [{ canvas: base, scale }];
+    let last = base;
+    let s = scale;
+    while (s > MIP_SMALLEST_SCALE) {
+      s /= 2;
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.ceil(last.width / 2);
+      canvas.height = Math.ceil(last.height / 2);
+      const ctx = canvas.getContext("2d");
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = "high";
+      ctx.drawImage(last, 0, 0, canvas.width, canvas.height);
+      levels.push({ canvas, scale: s });
+      last = canvas;
+    }
+    return levels;
+  }
+  function drawTerrain(ctx, r, world, view) {
+    let level = r.terrain[0];
+    for (const m of r.terrain) if (m.scale >= view.z / r.dpr / MIP_SOFTNESS) level = m;
+    const s = world.surface;
+    const x0 = Math.max(0, -view.ox / view.z);
+    const y0 = Math.max(0, -view.oy / view.z);
+    const x1 = Math.min(s.w, (view.w - view.ox) / view.z);
+    const y1 = Math.min(s.h, (view.h - view.oy) / view.z);
+    ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(
+      level.canvas,
+      x0 * level.scale,
+      y0 * level.scale,
+      (x1 - x0) * level.scale,
+      (y1 - y0) * level.scale,
+      x0 * view.z + view.ox,
+      y0 * view.z + view.oy,
+      (x1 - x0) * view.z,
+      (y1 - y0) * view.z
+    );
   }
   function drawGroundImage(ctx, r, img, world, view, alpha = 1, composite = "source-over") {
     ctx.save();
@@ -9353,7 +9436,7 @@
       w: r.width,
       h: r.height
     };
-    drawGroundImage(ctx, r, r.terrain, world, view);
+    drawTerrain(ctx, r, world, view);
     const s = world.surface;
     if (r.frame % OVERLAY_PERIOD_FRAMES === 0) paintGroundOverlay(r.ground, world);
     drawGroundImage(ctx, r, r.ground.canvas, world, view);
@@ -9384,7 +9467,7 @@
     atmosphere(r, world);
   }
   function drawGrain(r, ctx, view) {
-    if (view.z < GRAIN_FROM_ZOOM) return;
+    if (r.plain || view.z < GRAIN_FROM_ZOOM) return;
     r.grain = r.grain ?? ctx.createPattern(makeGrainTile(), "repeat");
     r.grain.setTransform(new DOMMatrix().translate(view.ox, view.oy).scale(view.z / GRAIN_FROM_ZOOM));
     ctx.save();
@@ -9468,7 +9551,7 @@
   }
   function atmosphere(r, world) {
     const ctx = r.ctx;
-    softFocus(r);
+    if (!r.plain) softFocus(r);
     const light = daylight(world.tick);
     const w = world.weather;
     const dark = (1 - light) * 0.5 + w.rain * 0.14;
@@ -9476,7 +9559,7 @@
       ctx.fillStyle = `rgba(18,24,56,${dark})`;
       ctx.fillRect(0, 0, r.width, r.height);
     }
-    if (light > 0.1 && w.rain < 0.3 && dark < 0.2) {
+    if (!r.plain && light > 0.1 && w.rain < 0.3 && dark < 0.2) {
       ctx.save();
       ctx.globalCompositeOperation = "soft-light";
       ctx.fillStyle = `rgba(255,226,170,${0.26 * light})`;
@@ -11665,7 +11748,7 @@
       scenario: null
     };
     window.__formicary = app;
-    app.debug = { spawnHazard };
+    app.debug = { spawnHazard, renderFrame };
     app.newGame = (opts) => beginWorld(app, () => createWorld(opts), opts.mode ?? "sandbox");
     app.newScenario = (id, seed) => beginWorld(app, () => createScenarioWorld(id, seed), "campaign");
     app.toast = (text) => toast(app, text);
@@ -11835,6 +11918,7 @@
     app.fps += (1e3 / Math.max(1, dt) - app.fps) * 0.05;
     if (!app.world) return;
     advance(app, dt);
+    adaptQuality(app.renderer, app.fps);
     renderFrame(app.renderer, app.world);
     updateAudio(app.audio, app.world, app.renderer.view);
     if (now - app.lastHud > HUD_PERIOD_MS) {

@@ -108,8 +108,10 @@ export function stepFlood(world, colony) {
   const { w, h, soil, water } = nest;
   const rate = world.params.floodRate;
   let inflow = false;
+  // A founding queen is sealed in. Her door is not open until her first workers dig it out.
+  const sealed = colony.stats.emerged === 0 && colony.counts.workers === 0;
   for (const e of nest.entrances) {
-    if (!e.open) continue;
+    if (!e.open || sealed) continue;
     const cx = Math.round(e.sx);
     const cy = Math.round(e.sy);
     let wet = 0;

@@ -3,8 +3,14 @@ import { QUEEN, S_FIGHT, S_RAID, L_NONE, S_NUPTIAL } from '../data/constants.js'
 import { SPECIES } from '../data/species.js';
 import { drawAnt, LOD_BODY, LOD_DOT } from './antdraw.js';
 
-/** Past this many visible ants, individual bodies give way to short oriented dashes. */
-const MAX_BODIES = 5000;
+/**
+ * How much care each ant gets depends on how many are on screen as well as on zoom. Full ants with
+ * legs cost about 20 microseconds each in software, bodies about 3, dashes less than 1, rectangles
+ * less still. See PERFORMANCE.md.
+ */
+const MAX_DETAILED = 700;
+const MAX_BODIES = 3000;
+const MAX_DASHES = 8000;
 const LADEN_COLOUR = '#e8c56a';
 const FIGHT_COLOUR = '#e0523a';
 const QUEEN_RING = 'rgba(255,220,130,0.55)';
@@ -62,7 +68,7 @@ export function drawAntLayer(ctx, world, layer, view, tick, selected) {
 
   // Ants are drawn a little smaller in the nest, where the tunnels would otherwise be too narrow.
   const az = z * (view.antScale ?? 1);
-  const useDetail = z >= LOD_BODY && visible <= MAX_BODIES;
+  const useDetail = z >= LOD_BODY && visible <= MAX_DETAILED;
   const useBody = !useDetail && z >= LOD_DOT && visible <= MAX_BODIES;
   if (useDetail) {
     for (let c = 0; c < colonies; c++) {
@@ -127,10 +133,22 @@ export function drawAntLayer(ctx, world, layer, view, tick, selected) {
     drawGroup(buckets.fight, fightCount, FIGHT_COLOUR);
   } else {
     // Zoomed out: flowing dashes along each ant's heading. Traffic reads as streams of colour.
+    // Past a point even dashes cost too much, and at that density nobody can see which way one ant
+    // is facing anyway. Plain rectangles are several times cheaper to fill than lines are to stroke.
+    const crowded = visible > MAX_DASHES;
+    const dot = Math.max(1, z * 0.6);
     const len = Math.max(1, z * 0.9);
     const width = Math.max(1, z * 0.5);
     const stroke = (list, n, colour) => {
       if (!n) return;
+      if (crowded) {
+        ctx.fillStyle = colour;
+        for (let k = 0; k < n; k++) {
+          const i = list[k];
+          ctx.fillRect(A.x[i] * z + ox, A.y[i] * z + oy, dot, dot);
+        }
+        return;
+      }
       ctx.strokeStyle = colour;
       ctx.lineWidth = width;
       ctx.beginPath();

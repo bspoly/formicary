@@ -257,6 +257,31 @@ test('flood water runs down tunnels and drains away again', () => {
   assert.ok(nest.waterTotal < 5, `drained to ${nest.waterTotal}`);
 });
 
+test('a founding queen is sealed in: flood water cannot reach her until she has workers', () => {
+  const world = createWorld({
+    seed: 3,
+    rivals: 0,
+    flat: true,
+    nestSite: { x: 128, y: 128 },
+    flags: { hazards: false },
+  });
+  const colony = world.colonies[0];
+  const nest = colony.nest;
+  const e = nest.entrances[0];
+  world.surface.water[e.sy * world.surface.w + e.sx] = 1;
+  for (let k = 0; k < 300; k++) {
+    world.tick++;
+    stepFlood(world, colony);
+  }
+  assert.equal(nest.waterTotal, 0, 'sealed');
+  colony.stats.emerged = 1;
+  for (let k = 0; k < 60; k++) {
+    world.tick++;
+    stepFlood(world, colony);
+  }
+  assert.ok(nest.waterTotal > 0, 'once workers have opened the door, water can get in');
+});
+
 test('wider, wetter spans are riskier', () => {
   const world = calmWorld({ workers: 5 });
   const nest = world.colonies[0].nest;

@@ -1,0 +1,168 @@
+// The stretch features: each proved at runtime, not merely present.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fc from 'fast-check';
+import { DESIGN_TRAITS, SPECIES, designSpecies } from '../src/data/species.js';
+import { createWorld } from '../src/sim/world.js';
+import { runTicks } from '../src/sim/step.js';
+import { checkInvariants, calmWorld } from './helpers.js';
+import { ledgerImbalance, areKin, rootOf } from '../src/colony/colony.js';
+import { addRivalColony, foundDaughterColony } from '../src/rivals/rivals.js';
+import { cloneWorld, deserialiseWorld, serialiseWorld } from '../src/save/save.js';
+import { createScenarioWorld } from '../src/player/campaign.js';
+import { scenarioById } from '../src/data/campaign.js';
+import { hashWorld } from '../src/save/hash.js';
+import { issue } from '../src/player/commands.js';
+import { TICKS_PER_DAY } from '../src/data/constants.js';
+
+const DAY = TICKS_PER_DAY;
+
+test('species design: every advantage costs metabolism, and giving things up saves it', () => {
+  const plain = designSpecies({});
+  assert.equal(plain.burn, 1, 'the standard ant pays the standard rate');
+  for (const t of DESIGN_TRAITS) {
+    if (t.cost === 0) continue;
+    const more = designSpecies({ [t.key]: t.max });
+    const less = designSpecies({ [t.key]: t.min });
+    assert.ok(more.burn > 1, `${t.key} costs something`);
+    assert.ok(less.burn < 1, `${t.key} saves something`);
+  }
+});
+
+test('species design: bad values cannot get through', () => {
+  fc.assert(
+    fc.property(
+      fc.record(
+        Object.fromEntries(
+          DESIGN_TRAITS.map((t) => [
+            t.key,
+            fc.oneof(fc.double(), fc.constantFrom(NaN, Infinity, -Infinity, 'x', null, undefined)),
+          ]),
+        ),
+      ),
+      (choices) => {
+        const d = designSpecies(choices);
+        for (const t of DESIGN_TRAITS) {
+          if (!(d[t.key] >= t.min && d[t.key] <= t.max) && d[t.key] !== SPECIES.player[t.key]) return false;
+        }
+        return Number.isFinite(d.burn) && d.burn > 0;
+      },
+    ),
+  );
+});
+
+test('a designed species really plays differently, and pays for it', () => {
+  const run = (species) => {
+    const w = createWorld({ seed: 4, start: 'established', workers: 120, rivals: 0, flags: { hazards: false }, species });
+    runTicks(w, 2 * DAY);
+    return w;
+  };
+  const fast = run({ speed: 1.4, capacity: 1.5 });
+  const normal = run({});
+  assert.ok(fast.colonies[0].species.speed > normal.colonies[0].species.speed);
+  assert.ok(fast.colonies[0].ledger.metabolised > normal.colonies[0].ledger.metabolised, 'it burns more');
+  assert.ok(Math.abs(ledgerImbalance(fast, fast.colonies[0])) < 1e-6);
+  checkInvariants(fast, assert);
+});
+
+test('a designed species survives a save and load', () => {
+  const w = createWorld({ seed: 4, rivals: 1, species: { speed: 1.3, name: 'Quick' } });
+  runTicks(w, 200);
+  const b = deserialiseWorld(serialiseWorld(w));
+  assert.equal(b.colonies[0].species.speed, 1.3);
+  assert.equal(b.colonies[0].species.name, 'Quick');
+  assert.ok(b.colonies[0].species.burn > 1);
+  runTicks(b, 200);
+  checkInvariants(b, assert);
+});
+
+test('designed colonies at the extremes still run', () => {
+  for (const pick of ['min', 'max']) {
+    const species = Object.fromEntries(DESIGN_TRAITS.map((t) => [t.key, t[pick]]));
+    const w = createWorld({ seed: 6, start: 'established', workers: 60, species });
+    runTicks(w, 3 * DAY);
+    checkInvariants(w, assert);
+  }
+});
+
+test('supercolonies: a daughter is kin, and kin do not fight', () => {
+  const world = calmWorld({ workers: 120, foods: [{ kind: 'seed', x: 150, y: 128, amount: 9000 }] });
+  world.flags.rivals = true;
+  const parent = world.colonies[0];
+  const daughter = foundDaughterColony(world, parent, 160, 128);
+  assert.ok(daughter, 'founded');
+  assert.equal(rootOf(world, daughter), parent.id);
+  assert.ok(areKin(world, parent, daughter));
+  const stranger = addRivalColony(world, 'swift', { x: 200, y: 200 }, 10, 50);
+  assert.ok(!areKin(world, parent, stranger));
+  // Both feed on the same pile, between the two doors.
+  runTicks(world, 8 * DAY);
+  assert.ok(daughter.ledger.foraged > 0, 'the daughter fed');
+  assert.equal(parent.deaths[3], 0, 'no combat deaths at home');
+  assert.equal(daughter.deaths[3], 0, 'and none in the daughter colony');
+});
+
+test('supercolonies: rivals still fight the same family', () => {
+  const world = calmWorld({ workers: 100, foods: [{ kind: 'seed', x: 150, y: 128, amount: 9000 }] });
+  world.flags.rivals = true;
+  foundDaughterColony(world, world.colonies[0], 170, 128);
+  const r = addRivalColony(world, 'raider', { x: 165, y: 128 }, 60, 200);
+  runTicks(world, 6 * DAY);
+  assert.ok(r.deaths[3] + world.colonies[0].deaths[3] > 0);
+});
+
+test('army ants have no fixed nest, and raid', () => {
+  const world = calmWorld({ workers: 150 });
+  world.flags.rivals = true;
+  const army = addRivalColony(world, 'army', { x: 60, y: 60 }, 120, 300);
+  const start = { x: army.entrances[0].x, y: army.entrances[0].y };
+  runTicks(world, 7 * DAY);
+  assert.ok(start.x !== army.entrances[0].x || start.y !== army.entrances[0].y, 'the bivouac moved');
+  const A = world.ants;
+  for (let i = 0; i < A.top; i++) {
+    if (A.alive[i] && A.colony[i] === army.id) {
+      assert.equal(A.homeX[i], army.entrances[0].x, 'everyone knows where home is now');
+    }
+  }
+  checkInvariants(world, assert);
+  assert.ok(Math.abs(ledgerImbalance(world, army)) < 1e-6);
+});
+
+test('the swarm scenario is real', () => {
+  const w = createScenarioWorld('swarm', 3);
+  const sc = scenarioById('swarm');
+  assert.equal(w.colonies[1].speciesId, 'army');
+  assert.equal(sc.win(w), false);
+  assert.equal(sc.lose(w), false);
+  runTicks(w, 4 * DAY);
+  checkInvariants(w, assert);
+});
+
+test('a tended garden has sugar spills and a busy gardener', () => {
+  const w = createScenarioWorld('humans', 3);
+  assert.equal(w.humanGarden, true);
+  const kinds = new Set();
+  const hazards = new Set();
+  for (let d = 0; d < 20; d++) {
+    runTicks(w, DAY);
+    for (const r of w.resources) kinds.add(r.kind);
+    for (const h of w.hazards) hazards.add(h.key);
+  }
+  assert.ok(kinds.has('sugar'), 'sugar was spilled');
+  assert.ok(['pesticide', 'foot', 'hose', 'mower'].some((k) => hazards.has(k)), 'the gardener came');
+  checkInvariants(w, assert);
+});
+
+test('a parallel colony is exact until the player does something', () => {
+  const a = createWorld({ seed: 11, start: 'established', workers: 60 });
+  runTicks(a, 400);
+  const b = cloneWorld(a);
+  runTicks(a, 400);
+  runTicks(b, 400);
+  const strip = (w) => ({ ...w, colonies: w.colonies.map((c) => ({ ...c, species: null })) });
+  assert.equal(hashWorld(strip(a)), hashWorld(strip(b)), 'identical while nothing differs');
+  issue(a, { type: 'placeFood', kind: 'seed', x: 100, y: 100, amount: 100 });
+  runTicks(a, 400);
+  runTicks(b, 400);
+  assert.notEqual(hashWorld(strip(a)), hashWorld(strip(b)), 'and different as soon as you act');
+});

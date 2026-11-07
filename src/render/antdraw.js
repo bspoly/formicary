@@ -81,19 +81,14 @@ function detailAnt(ctx, A, i, scale, base, tick) {
 
   // Gaster, petiole, thorax, head.
   const gasterX = -thoraxL - gasterR * 0.9;
-  const gradient = ctx.createRadialGradient(
-    gasterX + gasterR * 0.2,
-    -gasterR * 0.3,
-    0.2,
-    gasterX,
-    0,
-    gasterR * 1.15,
-  );
-  gradient.addColorStop(0, shade(base, 1.9));
-  gradient.addColorStop(1, base);
-  ctx.fillStyle = gradient;
+  ctx.fillStyle = base;
   ctx.beginPath();
   ctx.ellipse(gasterX, 0, gasterR * 1.15, gasterR * 0.85, 0, 0, 6.3);
+  ctx.fill();
+  // A soft highlight on the gaster, which is what makes the body read as round and glossy.
+  ctx.fillStyle = shade(base, 1.9);
+  ctx.beginPath();
+  ctx.ellipse(gasterX + gasterR * 0.15, -gasterR * 0.25, gasterR * 0.55, gasterR * 0.3, 0, 0, 6.3);
   ctx.fill();
   ctx.fillStyle = base;
   ctx.beginPath();

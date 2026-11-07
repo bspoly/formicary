@@ -57,6 +57,11 @@ async function renderBench() {
   await page.waitForFunction(() => window.__formicary.world?.ants.count > 19000, null, {
     timeout: 120000,
   });
+  // Run to mid-morning, so that foragers have spread out over the map before anything is timed.
+  await page.evaluate(() => {
+    const app = window.__formicary;
+    for (let k = 0; k < 420; k++) app.step();
+  });
   const views = [
     ['surface, whole map', 'surface', 3],
     ['surface, mid zoom', 'surface', 7],

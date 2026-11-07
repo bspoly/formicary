@@ -104,7 +104,12 @@ export function stepQueen(world, i) {
   // A queen will leave her chamber for rising water, and go back when it has gone.
   const nav = world.cache.nav;
   if (nav) {
-    if (nest.water[cell] > QUEEN_FLEES_WATER) {
+    // She only climbs if that takes her into shallower water. Sometimes the shaft is the worst of it.
+    if (
+      nest.water[cell] > QUEEN_FLEES_WATER &&
+      cell >= nest.w &&
+      nest.water[cell - nest.w] < nest.water[cell]
+    ) {
       walkOnMap(world, i, nest, nav[CH_ENTRANCE]);
       return;
     }

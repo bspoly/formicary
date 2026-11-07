@@ -22,14 +22,35 @@ function legs(ctx, count, len, thickness, phase, colour) {
   }
 }
 
+const SPRITE_DETAIL_ZOOM = 4;
+
 const rng = (a, b) => {
   const v = Math.sin(a * 127.1 + b * 311.7) * 43758.5453;
   return v - Math.floor(v);
 };
 
+/** Each kind's overall colour, for when a pile is only a few pixels across. */
+const FAR_COLOURS = {
+  seed: '#c49c60',
+  insect: '#3a3022',
+  fruit: '#b23d33',
+  nectar: '#f3c7da',
+  honeydew: '#a8c868',
+  substrate: '#7a9a46',
+  scraps: '#e0cc9c',
+};
+
 export function drawResource(ctx, r, zoom, tick) {
   const size = r.radius * zoom;
   const load = Math.min(1, r.amount / Math.max(1, r.max));
+  if (zoom < SPRITE_DETAIL_ZOOM) {
+    // Dozens of tiny ellipses per pile would be invisible at this range, and very expensive.
+    ctx.fillStyle = FAR_COLOURS[r.kind] ?? '#c49c60';
+    ctx.beginPath();
+    ctx.arc(r.x * zoom, r.y * zoom, Math.max(1.5, size * (0.5 + 0.5 * load)), 0, 6.3);
+    ctx.fill();
+    return;
+  }
   ctx.save();
   ctx.translate(r.x * zoom, r.y * zoom);
   // A soft stain under anything lying on the ground.

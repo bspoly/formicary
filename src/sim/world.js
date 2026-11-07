@@ -33,6 +33,7 @@ import { createWeather } from '../surface/weather.js';
 import { createRng, deriveRng, rand } from './rng.js';
 import { createStats } from './stats.js';
 import { createChronicle } from '../chronicle/chronicle.js';
+import { updateCounts } from '../colony/demographics.js';
 
 const FOUNDING_RESERVES = 18;
 const ESTABLISHED_FOOD_PER_ANT = 1.1;
@@ -148,5 +149,6 @@ export function createWorld(opts = {}) {
     addResource(world, f.kind ?? 'seed', f.x, f.y, f.amount ?? 200, f);
   const rivals = opts.rivals ?? 2;
   if (world.flags.rivals && rivals > 0) placeRivals(world, Math.min(rivals, MAX_RIVALS));
+  updateCounts(world);
   return world;
 }

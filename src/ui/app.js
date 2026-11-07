@@ -2,7 +2,13 @@
 import { createAudio, updateAudio, resumeAudio, toggleMute } from '../audio/audio.js';
 import { createScenarioWorld } from '../player/campaign.js';
 import { spawnHazard } from '../surface/hazards.js';
-import { attachWorld, createRenderer, renderFrame, resizeRenderer } from '../render/renderer.js';
+import {
+  adaptQuality,
+  attachWorld,
+  createRenderer,
+  renderFrame,
+  resizeRenderer,
+} from '../render/renderer.js';
 import {
   cloneWorld,
   deleteSave,
@@ -58,7 +64,7 @@ export function startApp() {
   };
   // For the browser playtest, and for anyone curious in the console.
   window.__formicary = app;
-  app.debug = { spawnHazard };
+  app.debug = { spawnHazard, renderFrame };
 
   app.newGame = (opts) => beginWorld(app, () => createWorld(opts), opts.mode ?? 'sandbox');
   app.newScenario = (id, seed) => beginWorld(app, () => createScenarioWorld(id, seed), 'campaign');
@@ -249,6 +255,7 @@ function frame(app, now) {
   app.fps += (1000 / Math.max(1, dt) - app.fps) * 0.05;
   if (!app.world) return;
   advance(app, dt);
+  adaptQuality(app.renderer, app.fps);
   renderFrame(app.renderer, app.world);
   updateAudio(app.audio, app.world, app.renderer.view);
   if (now - app.lastHud > HUD_PERIOD_MS) {
