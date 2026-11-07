@@ -95,6 +95,7 @@ export const S_DORMANT = 25;
 export const S_ISOLATE = 26;
 export const S_DUMP_SOIL = 27;
 export const S_HOME = 28;
+export const S_SEEK_CORPSE_OUTSIDE = 29;
 export const STATE_NAMES = [
   'resting',
   'walking through the nest',
@@ -125,6 +126,7 @@ export const STATE_NAMES = [
   'isolating, sick',
   'dumping soil',
   'inside the home nest',
+  'looking for the dead',
 ];
 
 // Load types
@@ -182,6 +184,7 @@ export const TR_STONE = 6;
 export const TR_LOG = 7;
 export const TR_WALL = 8;
 export const TR_BARRIER = 9;
+export const TR_TWIG = 10;
 export const TERRAIN_NAMES = [
   'dirt',
   'grass',
@@ -193,11 +196,12 @@ export const TERRAIN_NAMES = [
   'fallen log',
   'garden wall',
   'barrier',
+  'twig',
 ];
 /** Movement speed multiplier by terrain. */
-export const TERRAIN_SPEED = [1, 0.75, 0.65, 1.05, 1.15, 0.7, 0, 0, 0, 0];
+export const TERRAIN_SPEED = [1, 0.75, 0.65, 1.05, 1.15, 0.7, 0, 0, 0, 0, 0];
 /** How well each terrain holds scent. Multiplies evaporation by its inverse. */
-export const TERRAIN_PERSIST = [1, 0.8, 0.7, 1.1, 1.3, 0.8, 1, 1, 1, 1];
+export const TERRAIN_PERSIST = [1, 0.8, 0.7, 1.1, 1.3, 0.8, 1, 1, 1, 1, 1];
 
 // Blocked mask bits on the surface
 export const BLOCK_SOLID = 1;

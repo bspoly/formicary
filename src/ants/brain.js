@@ -1,6 +1,7 @@
 // Ant dispatch: each tick, each ant lives (ages, burns food), senses, then does what its state says.
 import {
   BLOCK_WATER,
+  CH_ENTRANCE,
   CH_HIBERNATE,
   D_AGE,
   D_COLD,
@@ -30,6 +31,7 @@ import {
   S_REST,
   S_RETURN,
   S_SEARCH,
+  S_SEEK_CORPSE_OUTSIDE,
   S_TANDEM_FOLLOW,
   S_TANDEM_LEAD,
   S_WALK,
@@ -51,6 +53,7 @@ import {
   stepNuptial,
   stepRaft,
   stepRaid,
+  stepSeekCorpseOutside,
   stepTandemFollow,
   stepTandemLead,
 } from './surfaceAnt.js';
@@ -66,7 +69,11 @@ const HOME_HAS_FOOD = 0.5;
 const SNACK = 0.15;
 const COLD_DAMAGE_TEMP = -3;
 const COLD_DAMAGE = 0.0015;
+const COLD_HARDY_DEGREES = 3;
+/** A badly hurt ant gives up its errand and goes home, where rest can heal it. */
+const WOUNDED_BELOW = 0.4;
 const NEST_DROWN_DEPTH = 0.6;
+const NEST_FLEE_DEPTH = 0.3;
 const NEST_DROWN_RATE = 0.004;
 
 /** Metabolism scales with temperature (a Q10 near 2), clamped so nothing burns absurdly fast. */
@@ -128,7 +135,14 @@ function surfaceReflexes(world, i, colony) {
     A.state[i] = S_RAFT;
     return;
   }
-  if (world.weather.temp < COLD_DAMAGE_TEMP) {
+  if (state === S_SEARCH && A.health[i] < A.maxHealth[i] * WOUNDED_BELOW) {
+    A.state[i] = S_RETURN;
+    return;
+  }
+  if (
+    world.weather.temp <
+    COLD_DAMAGE_TEMP - (colony.genome ? colony.genome.coldHardy * COLD_HARDY_DEGREES : 0)
+  ) {
     A.health[i] -= COLD_DAMAGE;
     if (A.health[i] <= 0) {
       killAnt(world, i, D_COLD);
@@ -167,6 +181,11 @@ function nestReflexes(world, i, colony) {
     }
   }
   const state = A.state[i];
+  // Rising water sends ants up the tunnels, whatever they were doing. Nobody orders this.
+  if (wet > NEST_FLEE_DEPTH && state !== S_WALK && state !== S_QUEEN) {
+    startWalk(world, i, CH_ENTRANCE, S_REST);
+    return;
+  }
   if (colony.dormant && state === S_REST && A.caste[i] !== QUEEN) {
     startWalk(world, i, CH_HIBERNATE, S_DORMANT);
   } else if (!colony.dormant && state === S_DORMANT) {
@@ -232,6 +251,9 @@ export function stepAnts(world) {
         break;
       case S_GUARD:
         stepGuard(world, i);
+        break;
+      case S_SEEK_CORPSE_OUTSIDE:
+        stepSeekCorpseOutside(world, i);
         break;
       case S_FIGHT:
         stepFight(world, i);

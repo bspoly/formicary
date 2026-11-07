@@ -58,12 +58,14 @@ export function spawnAdult(world, colony, caste, x, y, layer) {
   const main = colony.entrances[0];
   A.homeX[i] = main.x;
   A.homeY[i] = main.y;
-  let size = species.size * (1 + 0.08 * gauss(r));
+  const heritable = colony.genome ? colony.genome.bodySize : 1;
+  let size = species.size * heritable * (1 + 0.08 * gauss(r));
   if (caste === SOLDIER) size *= SOLDIER_SIZE;
   if (caste === MALE) size *= MALE_SIZE;
   if (caste === QUEEN || caste === GYNE) size *= QUEEN_SIZE;
   A.size[i] = size;
-  A.health[i] = species.health * (caste === SOLDIER ? 2 : caste === QUEEN ? 4 : 1);
+  A.maxHealth[i] = species.health * (caste === SOLDIER ? 2 : caste === QUEEN ? 4 : 1);
+  A.health[i] = A.maxHealth[i];
   if (layer === LAYER_NEST) {
     A.state[i] = caste === QUEEN ? S_QUEEN : S_REST;
     A.timer[i] = 1 + Math.floor(rand(r) * 40);

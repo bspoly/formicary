@@ -18,6 +18,7 @@ import {
 import { rand } from '../sim/rng.js';
 import { seasonOf } from '../sim/time.js';
 import { spawnAdult } from '../ants/spawn.js';
+import { deposit } from '../pheromone/field.js';
 
 /** Stage durations in days at optimal temperature. */
 const STAGE_DAYS = [3, 5, 4];
@@ -39,6 +40,10 @@ const EMERGENCY_QUEEN_RATE = 0.2;
 const QUEEN_SIGNAL_LOW = 0.15;
 const CANNIBAL_RETURN = 0.6;
 const EMERGE_CROP = 0.3;
+/** Brood smell, which is how a nurse finds the pile. Each item renews it on its own cadence. */
+const BROOD_SCENT_PERIOD = 32;
+const BROOD_SCENT = 1.2;
+const BROOD_INFECTION_GROWTH = 0.0002;
 
 export function createBroodPool(capacity = MAX_BROOD) {
   const n = capacity;
@@ -152,7 +157,13 @@ function chooseCaste(world, colony) {
   ) {
     return rand(r) < GYNE_SHARE ? GYNE : MALE;
   }
-  if (rand(r) < p.soldierFraction * colony.policy.soldierBias * (1 + Math.min(2, colony.alarm * 2)))
+  if (
+    rand(r) <
+    p.soldierFraction *
+      (colony.genome ? colony.genome.soldierLean : 1) *
+      colony.policy.soldierBias *
+      (1 + Math.min(2, colony.alarm * 2))
+  )
     return SOLDIER;
   return WORKER;
 }
@@ -200,6 +211,17 @@ export function stepBrood(world) {
   for (let i = 0; i < b.top; i++) {
     if (!b.alive[i]) continue;
     const cell = (b.y[i] | 0) * nest.w + (b.x[i] | 0);
+    if ((world.tick + i) % BROOD_SCENT_PERIOD === 0) {
+      deposit(nest.fields.brood, b.x[i], b.y[i], BROOD_SCENT);
+    }
+    if (b.infection[i] > 0) {
+      b.infection[i] += BROOD_INFECTION_GROWTH;
+      if (b.infection[i] >= 1) {
+        colony.stats.broodLost++;
+        freeBrood(b, i);
+        continue;
+      }
+    }
     if (b.carried[i] === 0 && nest.water[cell] > FLOOD_DEPTH) {
       b.flooded[i] += 1;
       if (b.flooded[i] > FLOOD_LETHAL) {

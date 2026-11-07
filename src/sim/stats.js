@@ -77,6 +77,7 @@ export function sampleDay(world) {
     chambers,
     trailStrength: totalOf(colony.fields.food),
     territory: territoryArea(colony),
+    trailEfficiency: colony.dayWalked > 0 ? Math.min(1, colony.dayDirect / colony.dayWalked) : 0,
     temp: world.weather.temp,
     infected: colony.infected ?? 0,
     food: colonyFoodHeld(world, colony),
@@ -91,6 +92,8 @@ export function sampleDay(world) {
   stats.trophallaxisToday = 0;
   stats.groomingsToday = 0;
   colony.dayForaged = 0;
+  colony.dayDirect = 0;
+  colony.dayWalked = 0;
   colony.deathsToday = 0;
   for (const r of world.colonies.slice(1)) {
     r.dayForaged = 0;

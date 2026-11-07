@@ -130,7 +130,8 @@ test('age polyethism: foragers are older than nurses', () => {
 
 test('the colony recovers its foragers after losing all of them', () => {
   const world = calmWorld({ workers: 200 });
-  runTicks(world, 8 * DAY);
+  // Sampled at noon. At midnight most foragers are at home, whatever the colony's state.
+  runTicks(world, 8 * DAY + DAY / 2);
   const A = world.ants;
   const before = world.colonies[0].counts.byTask[T_FORAGE];
   assert.ok(before > 5, `before ${before}`);

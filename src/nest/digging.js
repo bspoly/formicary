@@ -61,6 +61,8 @@ const MARK_NUDGES = [
 const CHAMBER_MARGIN = 3;
 const MAX_TUNNEL_LENGTH = 70;
 const WATER_TABLE_AVOID = 80;
+const TRAFFIC_BONUS = 0.02;
+const TRAFFIC_BONUS_MAX = 8;
 
 /** The colony's unmet needs by chamber type. Greater than 1 means overcrowded. */
 export function chamberNeeds(world, colony) {
@@ -192,6 +194,8 @@ function scoreSite(world, nest, type, cx, cy, rx, ry) {
   let score = -Math.abs(cy - ideal) * 0.9;
   score -= (hardness / Math.max(1, cells)) * 5;
   score -= run * 0.4;
+  // Ants extend what they already use: a room beside a busy tunnel is cheap to reach and to serve.
+  score += Math.min(TRAFFIC_BONUS_MAX, nest.traffic[air] * TRAFFIC_BONUS);
   if (cy > WATER_TABLE_AVOID) score -= 30;
   if (type === CH_WASTE || type === CH_GRAVE) {
     // Keep the dead and the dirty away from the brood.

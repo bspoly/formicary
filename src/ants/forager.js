@@ -76,6 +76,11 @@ const TRUST_GAIN = 0.01;
 const TRUST_LOSS = 0.998;
 const TRUST_MIN = 0.25;
 const GIVE_WAY_TICKS = 3;
+const IDENTITY_PERIOD = 6;
+const IDENTITY_MARK = 0.3;
+const TERRITORY_PERIOD = 16;
+const TERRITORY_NOTICED = 1.2;
+const TERRITORY_TURN_CHANCE = 0.6;
 const PAINT_FOLLOW_MIN = 0.2;
 const FORGET_AT_WALL = 0.25;
 
@@ -213,6 +218,26 @@ function waterEdge(world, i, smelled, guided) {
   return tryBridge(world, i, chance);
 }
 
+/**
+ * Identity scent: an ant knows ground that smells of strangers. Foragers of timid species, or any
+ * who are out of their own marked ground, tend to turn back. This is how territories hold their
+ * shape, and why the outcome of a fight over a boundary shifts where everyone feeds.
+ */
+function respectTerritory(world, i, colony, cell) {
+  const own = colony.fields.identity.a[cell];
+  let foreign = 0;
+  for (const other of world.colonies) {
+    if (other === colony || other.extinct) continue;
+    const v = other.fields.identity.a[cell];
+    if (v > foreign) foreign = v;
+  }
+  if (foreign < TERRITORY_NOTICED || foreign < own) return;
+  if (rand(world.rng) < TERRITORY_TURN_CHANCE * (1 - colony.species.aggression)) {
+    world.ants.h[i] += Math.PI;
+    colony.stats.territoryTurns = (colony.stats.territoryTurns ?? 0) + 1;
+  }
+}
+
 /** An unladen ant out on the surface: trail, memory or random walk. */
 export function stepSearch(world, i) {
   const { ants: A, params: p, surface: s, cache } = world;
@@ -288,6 +313,8 @@ export function stepSearch(world, i) {
     if (rand(world.rng) < p.tandemRate && tryStartTandem(world, i)) return;
   }
 
+  if ((world.tick + i) % TERRITORY_PERIOD === 0) respectTerritory(world, i, colony, cell);
+
   const hx = A.homeX[i] - x;
   const hy = A.homeY[i] - y;
   const reach = p.searchRadius * (scout ? SCOUT_RANGE : 1);
@@ -314,6 +341,8 @@ export function stepReturn(world, i) {
   const laden = A.load[i] > 0;
   A.steps[i] += 1;
 
+  if ((world.tick + i) % IDENTITY_PERIOD === 0)
+    deposit(colony.fields.identity, x, y, IDENTITY_MARK);
   if (laden) {
     const q = Math.pow(A.loadQ[i], p.qualityWeight);
     deposit(colony.fields.food, x, y, decayed(world, A.steps[i]) * q * colony.species.deposit);
@@ -386,7 +415,8 @@ function arriveAbstractHome(world, i) {
       world.tripLog.push({ tick: world.tick, kind: 'home', len: A.tripLen[i], id: A.target[i] });
     }
     reportSite(world, i, colony);
-    colony.stores.dry += A.load[i];
+    if (colony.species.farmer) colony.fungus.substrate += A.load[i];
+    else colony.stores.dry += A.load[i];
     A.load[i] = 0;
     A.loadType[i] = L_NONE;
   }

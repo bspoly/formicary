@@ -1,5 +1,5 @@
 // Runs scenarios and achievements. Pure reads of the world, plus a small progress record inside it.
-import { ACHIEVEMENTS, scenarioById } from '../data/campaign.js';
+import { ACHIEVEMENTS, DISCOVERIES, scenarioById } from '../data/campaign.js';
 import { TICKS_PER_DAY } from '../data/constants.js';
 import { updateCounts } from '../colony/demographics.js';
 import { addRivalColony } from '../rivals/rivals.js';
@@ -105,8 +105,26 @@ function checkAchievements(world) {
   }
 }
 
+function checkDiscoveries(world) {
+  const colony = world.colonies[0];
+  if (!colony.nest) return;
+  world.discoveries = world.discoveries ?? {};
+  for (const d of DISCOVERIES) {
+    if (world.discoveries[d.id] || !d.check(world)) continue;
+    world.discoveries[d.id] = world.tick;
+    world.chronicleEvents.push({
+      type: 'discovery',
+      id: d.id,
+      title: d.title,
+      text: d.text,
+      tick: world.tick,
+    });
+  }
+}
+
 export function stepCampaign(world) {
   if (world.tick % CHECK_PERIOD !== 0) return;
+  checkDiscoveries(world);
   checkAchievements(world);
   checkScenario(world);
 }

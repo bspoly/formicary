@@ -23,6 +23,7 @@ const SURFACE_TOOLS = [
   },
   { id: 'repel', label: 'Paint repellent', hint: 'Paint a smell ants will turn from.' },
   { id: 'nogo', label: 'No-go zone', hint: 'A strong, lasting repellent.' },
+  { id: 'marker', label: 'Scent marker', hint: 'One strong dab of attractant, to mark a spot.' },
   { group: 'Interventions' },
   { id: 'food', label: 'Place food', hint: 'Drop a pile of seeds. Ants still have to find it.' },
   {
@@ -77,6 +78,11 @@ const NEST_TOOLS = [
     id: 'markVent',
     label: 'Ventilation shaft',
     hint: 'Click a spot. A shaft runs from there up to the surface.',
+  },
+  {
+    id: 'markEntrance',
+    label: 'New entrance',
+    hint: 'Click a column of the nest. Diggers cut upward from there, and a second door opens.',
   },
   {
     id: 'relocate',

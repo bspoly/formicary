@@ -12,6 +12,7 @@ import {
   L_WASTE,
   LAYER_SURFACE,
   S_BRIDGE,
+  S_DUMP_SOIL,
   S_FIGHT,
   S_FLEE,
   S_GROUP_CARRY,
@@ -34,6 +35,11 @@ import { deposit } from '../pheromone/field.js';
 import { rand } from '../sim/rng.js';
 import { foundDaughterColony } from '../rivals/rivals.js';
 
+const SCENT_OF_DEATH_MIN = 0.1;
+const CORPSE_SEARCH_NOISE = 0.8;
+const CORPSE_CHECK_PERIOD = 4;
+const CORPSE_REACH = 2.5;
+const CORPSE_SEARCH_TICKS = 400;
 const GUARD_SHIFT = 420;
 const GUARD_RADIUS = 11;
 const IDENTITY_DEPOSIT = 0.8;
@@ -85,7 +91,8 @@ export function stepGuard(world, i) {
   if ((world.tick + i) % 6 === 0) deposit(colony.fields.identity, A.x[i], A.y[i], IDENTITY_DEPOSIT);
   const alarm = steerByField(world, i, world.fields.alarm.a, s.w, s.h);
   if (alarm < ALARM_FOLLOW_MIN) {
-    if (homeDistance2(A, i) > GUARD_RADIUS * GUARD_RADIUS) {
+    const patrol = GUARD_RADIUS * colony.species.patrol;
+    if (homeDistance2(A, i) > patrol * patrol) {
       A.h[i] += angleDiff(Math.atan2(A.homeY[i] - A.y[i], A.homeX[i] - A.x[i]), A.h[i]) * 0.3;
     }
     A.h[i] += (rand(world.rng) - 0.5) * 0.7;
@@ -102,6 +109,43 @@ export function stepGuard(world, i) {
     undefined,
     world.fields.alarm.a,
   );
+}
+
+/**
+ * Necrophoresis. An undertaker follows the smell of death near the door, picks up a body, and
+ * walks it away to the midden. Wilson showed that ants react to oleic acid rather than to death:
+ * this is why the scent is what drives them here.
+ */
+export function stepSeekCorpseOutside(world, i) {
+  const { ants: A, params: p, surface: s } = world;
+  const c = (A.y[i] | 0) * s.w + (A.x[i] | 0);
+  A.timer[i]++;
+  const scent = steerByField(world, i, world.fields.death.a, s.w, s.h);
+  if (scent < SCENT_OF_DEATH_MIN) A.h[i] += (rand(world.rng) - 0.5) * CORPSE_SEARCH_NOISE;
+  if (A.timer[i] % CORPSE_CHECK_PERIOD === 0) {
+    const list = world.corpses;
+    for (let k = 0; k < list.length; k++) {
+      const b = list[k];
+      if (b.layer !== LAYER_SURFACE) continue;
+      const dx = b.x - A.x[i];
+      const dy = b.y - A.y[i];
+      if (dx * dx + dy * dy < CORPSE_REACH * CORPSE_REACH) {
+        list.splice(k, 1);
+        A.loadType[i] = L_CORPSE;
+        A.load[i] = 1;
+        A.state[i] = S_DUMP_SOIL;
+        A.timer[i] = 0;
+        A.h[i] = Math.atan2(A.y[i] - A.homeY[i], A.x[i] - A.homeX[i]);
+        colonyOf(world, i).stats.buried++;
+        return;
+      }
+    }
+  }
+  if (A.timer[i] > CORPSE_SEARCH_TICKS) {
+    A.state[i] = S_RETURN;
+    return;
+  }
+  stepForward(world, i, p.antSpeed * s.speed[c], undefined, world.fields.death.a);
 }
 
 /** Taking soil, waste or a corpse out to the midden. */
@@ -249,6 +293,8 @@ export function groomCheck(world, i) {
   anyNeighbour(world, i, 1.6, (j) => {
     if (A.colony[j] !== colony) return false;
     if (A.infection[j] > 0.01) {
+      A.contactTick[i] = world.tick;
+      A.contactTick[j] = world.tick;
       A.infection[j] = Math.max(0, A.infection[j] - p.groomEffect);
       if (rand(world.rng) < p.diseaseTransmission * 4) {
         A.infection[i] = Math.min(1, A.infection[i] + 0.02);
@@ -565,8 +611,10 @@ function assaultHome(world, i, colony, target) {
   }
   if (target.home) {
     target.home.health -= RAID_DAMAGE_HOME * colony.species.attack;
-  } else if (rand(world.rng) < RAID_BROOD_CHANCE) {
-    stealBrood(world, target);
+    if (colony.home && rand(world.rng) < RAID_BROOD_CHANCE * (colony.species.broodThief - 1))
+      colony.home.stolen++;
+  } else if (rand(world.rng) < RAID_BROOD_CHANCE * colony.species.broodThief) {
+    if (stealBrood(world, target) && colony.home) colony.home.stolen++;
   }
 }
 
@@ -580,7 +628,8 @@ function stealBrood(world, target) {
       b.free[b.freeTop++] = j;
       while (b.top > 0 && !b.alive[b.top - 1]) b.top--;
       target.stats.broodLost++;
-      return;
+      return true;
     }
   }
+  return false;
 }

@@ -184,6 +184,10 @@ const T = {
     'You have turned the colony against the {name}s. Parties are gathering at the door.',
     'War with the {name}s. The bravest are leaving first.',
   ],
+  warEnded: [
+    'The parties sent against the {name}s have come home.',
+    'The fighting with the {name}s has died down, and the colony has gone back to its work.',
+  ],
   evacuation: ['At your urging, the alarm has gone through the nest. Nurses are moving the brood.'],
   entranceMoved: [
     'The diggers broke through to daylight, and the colony has a new door to the {dir}.',
@@ -213,6 +217,11 @@ const T = {
   aphidsHerded: [
     'Foragers keep going back to {herd} aphids to the {dir}. They stroke them for honeydew, and the herd is growing.',
     'The colony now has livestock: {herd} aphids to the {dir}, guarded and milked.',
+  ],
+  discovery: [
+    'Something new: {title}. {text}',
+    'The colony has found a new way of living. {title}: {text}',
+    'Nobody taught them this. {title}. {text}',
   ],
   achievement: ['Achieved: {title}.'],
   scenarioWon: ['The goal has been met. The colony does not know, and carries on.'],

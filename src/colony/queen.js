@@ -1,5 +1,6 @@
 // Queens: egg laying, attendance, succession, and the politics of sharing a nest.
 import {
+  CH_ENTRANCE,
   CH_NURSERY,
   CH_QUEEN,
   D_COMBAT,
@@ -7,13 +8,16 @@ import {
   LAYER_NEST,
   MALE,
   QUEEN,
+  S_NUPTIAL,
   S_QUEEN,
+  S_WALK,
   TICKS_PER_DAY,
 } from '../data/constants.js';
 import { feedLarva, FEED_AMOUNT, isHungry, layEgg } from '../brood/brood.js';
 import { killAnt } from '../ants/death.js';
+import { startWalk, walkOnMap } from '../ants/nestAnt.js';
 import { firstChamber, randomChamberCell } from '../nest/nest.js';
-import { deposit } from '../pheromone/field.js';
+import { deposit, totalOf } from '../pheromone/field.js';
 import { rand } from '../sim/rng.js';
 import { seasonOf } from '../sim/time.js';
 import { driftGenome } from './genetics.js';
@@ -38,9 +42,18 @@ const ADOPT_MIN_ADULTS = 500;
 const ADOPT_CHANCE = 0.15;
 const POLITICS_PERIOD = TICKS_PER_DAY;
 const SCENT_PERIOD = 8;
+const QUEEN_FLEES_WATER = 0.25;
+const FLIGHT_CHECK_TICK = 300;
+const FLIGHT_MIN_TEMP = 15;
+const FLIGHT_MAX_RAIN = 0.1;
+const FLIGHT_MAX_WIND = 0.5;
+const FLIGHT_DAMP_GROUND = 0.8;
+/** Daily chance of a flight on a fair day, by season. */
+const FLIGHT_SEASON = [0.12, 0.3, 0.05, 0];
 const QUEEN_SCENT = 4;
-const SIGNAL_RISE = 0.05;
-const SIGNAL_DECAY = 0.985;
+/** About what one queen's steady output of scent adds up to, over the whole nest. */
+const QUEEN_SCENT_FULL = 15;
+const SIGNAL_RESPONSE = 0.1;
 
 function layingRate(world, colony, i) {
   const A = world.ants;
@@ -77,6 +90,18 @@ export function stepQueen(world, i) {
     A.crop[i] += wet + dry;
   }
   const cell = (A.y[i] | 0) * nest.w + (A.x[i] | 0);
+  // A queen will leave her chamber for rising water, and go back when it has gone.
+  const nav = world.cache.nav;
+  if (nav) {
+    if (nest.water[cell] > QUEEN_FLEES_WATER) {
+      walkOnMap(world, i, nest, nav[CH_ENTRANCE]);
+      return;
+    }
+    if (!nest.floodActive && nav[CH_QUEEN][cell] > 0) {
+      walkOnMap(world, i, nest, nav[CH_QUEEN]);
+      return;
+    }
+  }
   if (nest.temp[cell] >= MIN_LAY_TEMP) {
     A.timer[i] += layingRate(world, colony, i) * 1000;
     if (A.timer[i] >= 1000) {
@@ -103,10 +128,13 @@ export function stepQueen(world, i) {
     deposit(nest.fields.queen, A.x[i], A.y[i], QUEEN_SCENT);
 }
 
-/** Queen scent decays when she is gone. When it fades, the colony starts rearing a successor. */
+/**
+ * What workers know of their queen is the scent they meet. It has to be read from the field, not
+ * from a count: when she dies, the news spreads only as fast as her smell fades from the rooms.
+ */
 export function updateQueenSignal(colony) {
-  if (colony.counts.queens > 0) colony.queenSignal = Math.min(1, colony.queenSignal + SIGNAL_RISE);
-  else colony.queenSignal *= SIGNAL_DECAY;
+  const felt = Math.min(1, totalOf(colony.nest.fields.queen) / QUEEN_SCENT_FULL);
+  colony.queenSignal += (felt - colony.queenSignal) * SIGNAL_RESPONSE;
 }
 
 /** Daily decisions: adoption of new queens, and quarrels between existing ones. */
@@ -150,6 +178,43 @@ export function queenPolitics(world, colony) {
   }
 }
 
+/**
+ * Winged young leave by themselves on a warm, still day after rain, as real alates do. The player's
+ * nuptial command only makes a colony readier to fly. It still waits for the right weather, and
+ * each flyer still has to walk out through the tunnels on its own legs.
+ */
+export function considerFlight(world, colony) {
+  if (world.tick % TICKS_PER_DAY !== FLIGHT_CHECK_TICK || !colony.nest) return;
+  const w = world.weather;
+  const season = seasonOf(world.tick);
+  const fairWeather =
+    w.meanTemp >= FLIGHT_MIN_TEMP &&
+    w.rain < FLIGHT_MAX_RAIN &&
+    Math.hypot(w.windX, w.windY) < FLIGHT_MAX_WIND;
+  if (!fairWeather || FLIGHT_SEASON[season] === 0) return;
+  const called = colony.flightCall === true;
+  const chance = called ? 1 : FLIGHT_SEASON[season] * (w.accum > FLIGHT_DAMP_GROUND ? 2 : 1);
+  if (rand(world.rng) >= chance) return;
+  const A = world.ants;
+  let flew = 0;
+  for (let i = 0; i < A.top; i++) {
+    if (!A.alive[i] || A.colony[i] !== colony.id || A.layer[i] !== LAYER_NEST) continue;
+    if ((A.caste[i] === GYNE || A.caste[i] === MALE) && A.state[i] !== S_WALK) {
+      startWalk(world, i, CH_ENTRANCE, S_NUPTIAL);
+      A.timer[i] = 0;
+      flew++;
+    }
+  }
+  colony.flightCall = false;
+  if (flew)
+    world.chronicleEvents.push({
+      type: 'nuptialFlight',
+      colony: colony.id,
+      flew,
+      tick: world.tick,
+    });
+}
+
 function promote(world, colony, i, mated) {
   const A = world.ants;
   A.caste[i] = QUEEN;
@@ -157,7 +222,8 @@ function promote(world, colony, i, mated) {
   A.timer[i] = 0;
   A.life[i] = world.params.queenLifespan * TICKS_PER_DAY * 40 * (0.7 + 0.6 * rand(world.rng));
   A.age[i] = 0;
-  A.health[i] = colony.species.health * 4;
+  A.maxHealth[i] = colony.species.health * 4;
+  A.health[i] = A.maxHealth[i];
   colony.counts.queens++;
   colony.queenGeneration = (colony.queenGeneration ?? 0) + 1;
   world.chronicleEvents.push({

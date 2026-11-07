@@ -18,6 +18,12 @@ const BASE = {
   brood: 'normal',
   foodPref: ALL_FOODS,
   deposit: 1,
+  /** How far beyond the usual radius its guards patrol. Above 1 means a territorial species. */
+  patrol: 1,
+  /** Multiplies the chance of carrying off brood in a raid. Slave-makers live by this. */
+  broodThief: 1,
+  /** Farmers carry food to a fungus garden, which only slowly turns into something to eat. */
+  farmer: false,
 };
 
 export const SPECIES = {
@@ -70,6 +76,7 @@ export const SPECIES = {
     colour: '#5a3a1c',
     foodPref: { seed: 0, insect: 0, fruit: 1, nectar: 0, honeydew: 0, substrate: 2, scraps: 0 },
     capacity: 1.3,
+    farmer: true,
     aggression: 0.25,
     maxPopulation: 600,
   },
@@ -83,6 +90,7 @@ export const SPECIES = {
     attack: 1.8,
     aggression: 0.7,
     raidBias: 1.4,
+    broodThief: 12,
     capacity: 0.6,
     maxPopulation: 300,
   },
@@ -100,6 +108,7 @@ export const SPECIES = {
     capacity: 1.6,
     aggression: 0.55,
     growth: 0.6,
+    patrol: 3,
     maxPopulation: 220,
   },
 };

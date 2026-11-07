@@ -1,6 +1,7 @@
 // Life below ground: walking the distance maps, eating, nursing, digging, carrying.
 import {
   CH_ENTRANCE,
+  CH_TUNNEL,
   CH_FUNGUS,
   CH_GRAVE,
   CH_NURSERY,
@@ -31,11 +32,13 @@ import {
   S_FARM,
   S_GUARD,
   S_ISOLATE,
+  S_NUPTIAL,
   S_NURSE,
   S_RAID,
   S_REST,
   S_SEARCH,
   S_SEEK_CORPSE,
+  S_SEEK_CORPSE_OUTSIDE,
   S_UNLOAD,
   S_WALK,
   SOIL_AIR,
@@ -79,6 +82,13 @@ const SICK_LEAVE_LEVEL = 0.45;
 const BROOD_MOVE_CHANCE = 0.08;
 const WARM_ENOUGH_GAIN = 3;
 const FARMER_SUBSTRATE_YIELD = 0.8;
+const BROOD_CONTACT_RISK = 8;
+const BROOD_INFECTION_DOSE = 0.1;
+const HEAL_RATE = 0.0006;
+const HEAL_MIN_CROP = 0.3;
+const ALARM_WAKES = 0.5;
+const ALARM_FELT = 0.02;
+const NEST_ALARM_REST_TICKS = 4;
 
 /** Begin walking to a destination map, then enter state `after` on arrival. */
 export function startWalk(world, i, nav, after) {
@@ -156,6 +166,34 @@ function wander(world, i, nest) {
   }
 }
 
+/** One step up a nest scent if there is any to smell, otherwise a small random step. */
+function climbOrWander(world, i, nest, scent) {
+  const A = world.ants;
+  const w = nest.w;
+  const cx = A.x[i] | 0;
+  const cy = A.y[i] | 0;
+  let best = scent[cy * w + cx];
+  let bx = -1;
+  let by = -1;
+  for (let k = 0; k < 4; k++) {
+    const nx = cx + DX4[k];
+    const ny = cy + DY4[k];
+    if (nx < 0 || ny < 0 || nx >= w || ny >= nest.h) continue;
+    const n = ny * w + nx;
+    if (nest.soil[n] === SOIL_AIR && scent[n] > best) {
+      best = scent[n];
+      bx = nx;
+      by = ny;
+    }
+  }
+  if (bx < 0) {
+    wander(world, i, nest);
+    return;
+  }
+  placeAnt(A, i, bx + 0.5, by + 0.5);
+  A.h[i] = Math.atan2(by - cy, bx - cx);
+}
+
 /** After finishing something: consider the colony's needs, then start whatever that is. */
 export function nextJob(world, i) {
   reconsiderTask(world, i);
@@ -204,11 +242,20 @@ export function startTask(world, i) {
       startWalk(world, i, CH_ENTRANCE, S_SEARCH);
       return;
     case T_GUARD:
-      startWalk(world, i, CH_ENTRANCE, colony.raid ? S_RAID : S_GUARD);
+      if (colony.raid && colony.raid.slots > 0) {
+        colony.raid.slots--;
+        startWalk(world, i, CH_ENTRANCE, S_RAID);
+      } else {
+        startWalk(world, i, CH_ENTRANCE, S_GUARD);
+      }
       return;
     case T_UNDERTAKE:
       if (world.cache.corpseOpen) {
         startWalk(world, i, NAV_CORPSE, S_SEEK_CORPSE);
+        return;
+      }
+      if (colony.surfaceDead > 0) {
+        startWalk(world, i, CH_ENTRANCE, S_SEEK_CORPSE_OUTSIDE);
         return;
       }
       if (colony.waste >= 1) {
@@ -251,6 +298,8 @@ function solicit(world, i) {
   const colony = A.colony[i];
   return anyNeighbour(world, i, SOLICIT_RADIUS, (j) => {
     if (A.colony[j] !== colony || A.crop[j] < SOLICIT_MIN_DONOR) return false;
+    A.contactTick[i] = world.tick;
+    A.contactTick[j] = world.tick;
     A.crop[j] -= SOLICIT_AMOUNT;
     A.crop[i] += SOLICIT_AMOUNT;
     if (world.stats) world.stats.trophallaxisToday++;
@@ -263,7 +312,10 @@ function solicit(world, i) {
 export function transmit(world, from, to) {
   const A = world.ants;
   if (A.infection[from] <= 0) return;
-  const rate = world.params.diseaseTransmission * A.infection[from];
+  // Each colony's heritable resistance decides how much of a dose takes hold.
+  const genome = world.colonies[A.colony[to]].genome;
+  const resist = genome ? genome.resistance : 1;
+  const rate = (world.params.diseaseTransmission * A.infection[from]) / resist;
   if (rand(world.rng) < rate * 8) {
     A.infection[to] = Math.min(1, A.infection[to] + Math.max(rate, 0.03));
   }
@@ -312,7 +364,7 @@ function stepNurse(world, i, nest) {
     nextJob(world, i);
     return;
   }
-  if ((world.tick + i) % WANDER_PERIOD === 0) wander(world, i, nest);
+  if ((world.tick + i) % WANDER_PERIOD === 0) climbOrWander(world, i, nest, nest.fields.brood.a);
   if ((world.tick + i) % NURSE_PERIOD !== 0) return;
   if (maybeMoveBrood(world, i, nest)) return;
   if (A.crop[i] < FEED_AMOUNT + 0.05) {
@@ -323,8 +375,23 @@ function stepNurse(world, i, nest) {
   if (larva >= 0 && A.crop[i] >= FEED_AMOUNT) {
     A.crop[i] -= FEED_AMOUNT;
     feedLarva(world, colony, larva, FEED_AMOUNT);
+    tendBroodHygiene(world, i, larva);
     // Each feeding is a contact, so disease can reach the brood by the same route.
     colony.stats.feedings++;
+  }
+}
+
+/** Feeding is contact. A sick nurse may pass it on, and a healthy one licks the larva clean. */
+function tendBroodHygiene(world, i, larva) {
+  const A = world.ants;
+  const b = world.brood;
+  const p = world.params;
+  if (A.infection[i] > 0) {
+    if (rand(world.rng) < p.diseaseTransmission * BROOD_CONTACT_RISK) {
+      b.infection[larva] = Math.min(1, b.infection[larva] + BROOD_INFECTION_DOSE);
+    }
+  } else if (b.infection[larva] > 0) {
+    b.infection[larva] = Math.max(0, b.infection[larva] - p.groomEffect);
   }
 }
 
@@ -431,6 +498,8 @@ function arrive(world, i, nest) {
     case S_GUARD:
     case S_RAID:
     case S_ISOLATE:
+    case S_NUPTIAL:
+    case S_SEEK_CORPSE_OUTSIDE:
       exitNest(world, i, after);
       return;
     case S_CARRY_SOIL:
@@ -489,12 +558,24 @@ function pickCorpse(world, i, nest) {
   nextJob(world, i);
 }
 
+/** Normally the nursery. In an evacuation or a flood, the driest and highest ready room. */
+function broodDestination(world, nest) {
+  if (!(nest.evacuateUntil > world.tick) && !nest.floodActive)
+    return firstChamber(nest, CH_NURSERY);
+  let best = null;
+  for (const c of nest.chambers) {
+    if (c.state !== 'ready' || c.type === CH_TUNNEL || !c.dug) continue;
+    if (!best || c.cy < best.cy) best = c;
+  }
+  return best;
+}
+
 function dropBroodHere(world, i, nest) {
   const A = world.ants;
   const b = world.brood;
   const j = A.target[i];
   if (j >= 0 && b.alive[j] && b.carried[j]) {
-    const nursery = firstChamber(nest, CH_NURSERY);
+    const nursery = broodDestination(world, nest);
     const cell = nursery ? randomChamberCell(world, nest, nursery) : null;
     if (cell !== null && nest.water[cell] <= 0.2) {
       b.x[j] = (cell % nest.w) + 0.5;
@@ -533,7 +614,17 @@ export function stepNestAnt(world, i) {
       return;
     }
     case S_REST:
-      if ((world.tick + i) % WANDER_PERIOD === 0) wander(world, i, nest);
+      if (A.health[i] < A.maxHealth[i] && A.crop[i] > HEAL_MIN_CROP) {
+        A.health[i] = Math.min(A.maxHealth[i], A.health[i] + HEAL_RATE);
+      }
+      if ((world.tick + i) % WANDER_PERIOD === 0) {
+        wander(world, i, nest);
+        if (nest.fields.alarm.a[(A.y[i] | 0) * nest.w + (A.x[i] | 0)] > ALARM_WAKES) {
+          // Alarm passes by smell: anyone resting in it wakes, and the colony's alert goes up.
+          A.timer[i] = Math.min(A.timer[i], NEST_ALARM_REST_TICKS);
+          colony.alarm = Math.min(1, colony.alarm + ALARM_FELT);
+        }
+      }
       if (--A.timer[i] <= 0) nextJob(world, i);
       return;
     case S_NURSE:

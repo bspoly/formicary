@@ -20,6 +20,7 @@ import {
   WORKER,
   WINTER,
 } from '../data/constants.js';
+import { totalOf } from '../pheromone/field.js';
 import { rand, gauss } from '../sim/rng.js';
 import { seasonOf, daylight } from '../sim/time.js';
 import { logHistory } from './pool.js';
@@ -42,7 +43,13 @@ const DIG_SHARE = 0.03;
 const FORAGE_SHARE = 0.32;
 const FARM_LOAD = 12;
 const UNDERTAKE_LOAD = 6;
+/** Roughly the steady scent one body keeps up. See tendCorpses. */
+const DEATH_SCENT_PER_BODY = 8;
+const SURFACE_DEAD_WEIGHT = 0.3;
 const ALARM_STAYS_HOME = 0.8;
+const COLD_HARDY_DEGREES = 3;
+/** A territorial species keeps more of its workers out on patrol. */
+const PATROL_SHARE = 0.5;
 const PANIC_RESERVE_DAYS = 3;
 const PANIC_MULTIPLIER = 2.5;
 const DIG_RESERVE_DAYS = 4;
@@ -102,7 +109,8 @@ export function computeStimuli(world, colony) {
   const daily = adults * p.metabolism * TICKS_PER_DAY + c.larvae * 0.25 + 0.5;
   const desired = DESIRED_RESERVE_DAYS[seasonOf(world.tick)];
   const reserveDays = food / daily;
-  const warmth = surfaceWarmth(world.weather.temp);
+  const hardy = colony.genome ? colony.genome.coldHardy * COLD_HARDY_DEGREES : 0;
+  const warmth = surfaceWarmth(world.weather.temp + hardy);
   const light = p.forageNightFactor + (1 - p.forageNightFactor) * daylight(world.tick);
   const rainDamp = 1 - 0.75 * world.weather.rain;
   // An alarmed colony keeps its foragers in. Streaming out through a fight helps nobody.
@@ -120,7 +128,8 @@ export function computeStimuli(world, colony) {
     (p.forageDrive * outside * scoutNeed) / (1 + by[T_SCOUT] / (adults * SCOUT_SHARE + 1));
 
   s[T_GUARD] =
-    (p.guardDrive * (0.1 + 1.2 * colony.alarm)) / (1 + by[T_GUARD] / (adults * GUARD_SHARE + 1));
+    (p.guardDrive * (0.1 + PATROL_SHARE * (colony.species.patrol - 1) * 0.2 + 1.2 * colony.alarm)) /
+    (1 + by[T_GUARD] / (adults * GUARD_SHARE + 1));
 
   if (colony.abstractNest) {
     s[T_NURSE] = 0;
@@ -134,7 +143,9 @@ export function computeStimuli(world, colony) {
     const digNeed = colony.nest ? colony.digNeed * Math.min(1, reserveDays / DIG_RESERVE_DAYS) : 0;
     s[T_DIG] = (p.digDrive * digNeed) / (1 + by[T_DIG] / (adults * DIG_SHARE + 1));
 
-    const dirt = (world.corpsesInNest ?? 0) + colony.waste * 0.08;
+    // The dead are noticed by smell, below ground and near the door. Waste is just underfoot.
+    const scentOfDeath = totalOf(colony.nest.fields.death) / DEATH_SCENT_PER_BODY;
+    const dirt = scentOfDeath + colony.surfaceDead * SURFACE_DEAD_WEIGHT + colony.waste * 0.08;
     s[T_UNDERTAKE] = dirt / (by[T_UNDERTAKE] * UNDERTAKE_LOAD + 2);
 
     const garden = colony.fungus.substrate + colony.fungus.biomass;

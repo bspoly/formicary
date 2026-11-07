@@ -31,6 +31,8 @@ export function createAntPool(capacity = MAX_ANTS) {
     loadType: new Uint8Array(n),
     loadQ: new Float32Array(n),
     health: new Float32Array(n),
+    maxHealth: new Float32Array(n),
+    contactTick: new Int32Array(n),
     infection: new Float32Array(n),
     memX: new Float32Array(n),
     memY: new Float32Array(n),

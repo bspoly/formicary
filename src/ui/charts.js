@@ -118,6 +118,16 @@ export const CHARTS = [
       })).filter((s) => s.values.some((v) => v > 0)),
   },
   {
+    title: 'Trail efficiency: straight line against the route walked, in percent',
+    series: (rows) => [
+      {
+        label: 'Efficiency',
+        colour: '#ffbe3c',
+        values: pick(rows, (r) => (r.trailEfficiency ?? 0) * 100),
+      },
+    ],
+  },
+  {
     title: 'Trail strength and territory',
     series: (rows) => [
       {

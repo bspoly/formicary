@@ -16,7 +16,8 @@ import { computeStimuli } from '../ants/tasks.js';
 import { updateDigNeed } from '../nest/digging.js';
 import { chamberArea, hasChamber } from '../nest/nest.js';
 import { rand } from '../sim/rng.js';
-import { queenPolitics, updateQueenSignal } from './queen.js';
+import { considerFlight, queenPolitics, updateQueenSignal } from './queen.js';
+import { deposit } from '../pheromone/field.js';
 
 const ALARM_DECAY = 0.985;
 const WASTE_PER_ANT_DAY = 0.05;
@@ -31,6 +32,11 @@ const WASTE_INFECTION_CHANCE = 0.02;
 const WASTE_INFECTION_DOSE = 0.08;
 const DORMANT_BELOW = 6;
 const WAKE_ABOVE = 9;
+const CORPSE_SCENT = 0.4;
+const SURFACE_CORPSE_ROTS = 4 * TICKS_PER_DAY;
+const NEST_CORPSE_ROTS = 12 * TICKS_PER_DAY;
+const CORPSE_WASTE = 2;
+const UNDERTAKER_RANGE = 30;
 
 export function updateCounts(world) {
   const A = world.ants;
@@ -175,11 +181,54 @@ function updateDormancy(world, colony) {
   }
 }
 
+/**
+ * The dead smell. Each corpse keeps renewing its scent (oleic acid, in real ants), which is what
+ * undertakers respond to. Surface bodies rot away within days. Nest bodies that nobody clears rot
+ * into waste. Stored in one pass, because it also tells each colony how many lie near its door.
+ */
+function tendCorpses(world) {
+  const list = world.corpses;
+  let nestDead = 0;
+  for (const colony of world.colonies) colony.surfaceDead = 0;
+  let write = 0;
+  for (let k = 0; k < list.length; k++) {
+    const b = list[k];
+    const age = world.tick - b.born;
+    const colony = world.colonies[b.colony];
+    if (b.layer === 1) {
+      if (age > NEST_CORPSE_ROTS) {
+        colony.waste += CORPSE_WASTE;
+        if (colony.nest) colony.nest.dirty = true;
+        continue;
+      }
+      nestDead++;
+      if (colony.nest) deposit(colony.nest.fields.death, b.x, b.y, CORPSE_SCENT);
+    } else {
+      if (age > SURFACE_CORPSE_ROTS) continue;
+      deposit(world.fields.death, b.x, b.y, CORPSE_SCENT);
+      const home = colony.entrances[0];
+      if ((b.x - home.x) ** 2 + (b.y - home.y) ** 2 < UNDERTAKER_RANGE * UNDERTAKER_RANGE)
+        colony.surfaceDead++;
+    }
+    list[write++] = b;
+  }
+  list.length = write;
+  world.corpsesInNest = nestDead;
+}
+
+/** A war ends when its time is up. */
+function reviewWar(world, colony) {
+  const raid = colony.raid;
+  if (!raid || world.tick <= raid.until) return;
+  world.chronicleEvents.push({ type: 'warEnded', target: raid.target, tick: world.tick });
+  colony.raid = null;
+  colony.policy.warTarget = -1;
+}
+
 /** Runs every NEED_INTERVAL ticks. */
 export function stepColonyNeeds(world) {
   updateCounts(world);
-  world.corpsesInNest = 0;
-  for (const b of world.corpses) if (b.layer === 1) world.corpsesInNest++;
+  tendCorpses(world);
   for (const colony of world.colonies) {
     colony.alarm *= ALARM_DECAY;
     if (colony.abstractNest) continue;
@@ -191,6 +240,8 @@ export function stepColonyNeeds(world) {
     wasteAndHygiene(world, colony);
     updateDormancy(world, colony);
     queenPolitics(world, colony);
+    considerFlight(world, colony);
+    reviewWar(world, colony);
     computeStimuli(world, colony);
   }
 }

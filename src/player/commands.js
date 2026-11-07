@@ -4,24 +4,18 @@
 import {
   BLOCK_WATER,
   CH_NURSERY,
-  GYNE,
-  LAYER_NEST,
-  MALE,
   NUM_CHAMBER_TYPES,
   NUM_TASKS,
-  S_NUPTIAL,
   TICKS_PER_DAY,
   TR_BARRIER,
   TR_DIRT,
 } from '../data/constants.js';
 import { FOOD_TYPES } from '../data/food.js';
 import { HAZARD_TYPES } from '../data/hazards.js';
-import { exitNest } from '../ants/nestAnt.js';
 import { planTunnel } from '../nest/digging.js';
 import { deposit } from '../pheromone/field.js';
 import { addResource } from '../surface/resources.js';
 import { nearestCell, setTerrain } from '../surface/surface.js';
-import { rand } from '../sim/rng.js';
 
 export const POLICY_MIN = 0.1;
 export const POLICY_MAX = 4;
@@ -217,7 +211,7 @@ function moveEntrance(world, c) {
   if (!nest || !inMap(world, c.x, c.y)) return false;
   const spot = nearestCell(s, c.x, c.y, (i) => s.block[i] === 0, 12);
   if (!spot) return false;
-  const old = nest.entrances[0];
+  const old = nest.entrances.find((e) => e.open) ?? nest.entrances[0];
   const nx = Math.round(Math.max(4, Math.min(nest.w - 5, old.nx + (spot.x - old.sx) * 0.5)));
   if (nest.entrances.some((e) => e.nx === nx)) return false;
   const start = nest.chambers.find((ch) => ch.state === 'ready');
@@ -269,32 +263,14 @@ function relocateBrood(world, c) {
 }
 
 /**
- * Sends the colony's virgin queens and males out to fly, if any are ready. If none are, it instead
- * encourages the colony to rear some. A flight cannot be ordered into existence.
+ * Encourages winged young, and tells any that exist to go on the next fair day. A flight cannot be
+ * ordered into existence, and no ant is moved: see considerFlight.
  */
 function triggerNuptial(world) {
-  const A = world.ants;
   const colony = world.colonies[0];
   colony.alateBoostUntil = world.tick + ALATE_BOOST_DAYS * TICKS_PER_DAY;
-  if (world.weather.temp < 12) return false;
-  let flew = 0;
-  for (let i = 0; i < A.top; i++) {
-    if (!A.alive[i] || A.colony[i] !== colony.id) continue;
-    if (A.caste[i] !== GYNE && A.caste[i] !== MALE) continue;
-    if (A.layer[i] === LAYER_NEST) exitNest(world, i, S_NUPTIAL);
-    else A.state[i] = S_NUPTIAL;
-    A.h[i] = rand(world.rng) * 2 * Math.PI;
-    A.timer[i] = 0;
-    flew++;
-  }
-  if (flew)
-    world.chronicleEvents.push({
-      type: 'nuptialFlight',
-      colony: colony.id,
-      flew,
-      tick: world.tick,
-    });
-  return flew > 0;
+  colony.flightCall = true;
+  return true;
 }
 
 /** An expedition is a painted road, and a colony encouraged to scout. It is not an order. */

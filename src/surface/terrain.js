@@ -8,6 +8,7 @@ import {
   TR_LOG,
   TR_PATH,
   TR_STONE,
+  TR_TWIG,
   TR_WALL,
 } from '../data/constants.js';
 import { rand, range, randInt } from '../sim/rng.js';
@@ -17,6 +18,13 @@ import { setTerrain } from './surface.js';
 const GRASS_LEVEL = 0.53;
 const LITTER_LEVEL = 0.6;
 const BARE_LEVEL = 0.4;
+/** Foundresses avoid hollows. This is above where water stands after anything but a great flood. */
+const NEST_MIN_ELEVATION = 0.47;
+const TWIGS_MIN = 18;
+const TWIGS_EXTRA = 14;
+const TWIG_LENGTH_MIN = 5;
+const TWIG_LENGTH_MAX = 14;
+const TWIG_RADIUS = 0.7;
 
 function paintDisc(s, cx, cy, r, type, wobble = 0, seed = 0) {
   const { w, h } = s;
@@ -116,6 +124,16 @@ export function generateTerrain(world) {
   };
   paintCapsule(s, log.x0, log.y0, log.x1, log.y1, log.r, TR_LOG);
 
+  // Twigs: thin enough to be a minor nuisance, and a fine place to watch a trail bend.
+  const twigCount = TWIGS_MIN + randInt(r, TWIGS_EXTRA);
+  for (let k = 0; k < twigCount; k++) {
+    const a = rand(r) * Math.PI;
+    const len = range(r, TWIG_LENGTH_MIN, TWIG_LENGTH_MAX);
+    const tx = range(r, 10, w - 10);
+    const ty = range(r, 10, h - 10);
+    paintCapsule(s, tx, ty, tx + Math.cos(a) * len, ty + Math.sin(a) * len, TWIG_RADIUS, TR_TWIG);
+  }
+
   return { beds, log, wallEdge: edge };
 }
 
@@ -139,7 +157,7 @@ export function chooseNestSite(world, avoid = [], minDistance = 0) {
     const x = Math.floor(range(r, 0.15, 0.85) * w);
     const y = Math.floor(range(r, 0.15, 0.85) * h);
     if (!free(x, y, 5)) continue;
-    if (s.elevation[y * w + x] < 0.42) continue;
+    if (s.elevation[y * w + x] < NEST_MIN_ELEVATION) continue;
     if (avoid.some((a) => Math.hypot(a.x - x, a.y - y) < minDistance)) continue;
     return { x, y };
   }

@@ -39,6 +39,7 @@ const LOAD_COLOURS = {
   [L_BROOD]: '#f3ecd8',
 };
 
+const CONTACT_SHOW_TICKS = 16;
 export const LOD_DOT = 1.8;
 export const LOD_BODY = 5;
 
@@ -68,6 +69,8 @@ function detailAnt(ctx, A, i, scale, base, tick) {
   const moving = state !== S_REST && state !== S_DORMANT && state !== S_BRIDGE;
   const phase = moving ? tick * (state === S_FLEE ? 1.1 : 0.7) + i : i * 3;
 
+  // A fighter lunges and pulls back. Mandibles open, so that a fight reads even when small.
+  if (state === S_FIGHT) ctx.translate(Math.sin(tick * 0.9 + i) * s * 0.4, 0);
   const queen = caste === QUEEN || caste === GYNE;
   const headR = s * (caste === SOLDIER ? 0.85 : 0.6);
   const thoraxL = s * 0.7;
@@ -138,7 +141,9 @@ function detailAnt(ctx, A, i, scale, base, tick) {
   }
 
   // Antennae, moving a little as the ant feels its way.
-  const flick = Math.sin(tick * 0.31 + i * 1.7) * s * 0.3;
+  // Grooming and food sharing are done at very close quarters, antennae drumming.
+  const touching = tick - A.contactTick[i] < CONTACT_SHOW_TICKS;
+  const flick = Math.sin(tick * (touching ? 1.4 : 0.31) + i * 1.7) * s * (touching ? 0.55 : 0.3);
   const hx = thoraxL + headR * 1.3;
   ctx.lineWidth = Math.max(0.4, s * 0.09);
   for (const side of [-1, 1]) {
@@ -147,6 +152,23 @@ function detailAnt(ctx, A, i, scale, base, tick) {
     ctx.lineTo(hx + s * 0.35, side * (s * 0.7 + (side > 0 ? flick : -flick)));
     ctx.lineTo(hx + s * 1, side * (s * 0.5 + (side > 0 ? flick : -flick) * 0.5));
     ctx.stroke();
+  }
+
+  if (state === S_FIGHT) {
+    ctx.strokeStyle = base;
+    ctx.lineWidth = Math.max(0.6, s * 0.16);
+    for (const side of [-1, 1]) {
+      ctx.beginPath();
+      ctx.moveTo(hx, side * headR * 0.4);
+      ctx.lineTo(hx + s * 0.8, side * s * (0.55 + 0.25 * Math.sin(tick * 1.1 + i)));
+      ctx.stroke();
+    }
+  }
+  if (touching) {
+    ctx.fillStyle = 'rgba(245,230,180,0.75)';
+    ctx.beginPath();
+    ctx.arc(hx + s * 0.75, 0, Math.max(0.5, s * 0.13), 0, 6.3);
+    ctx.fill();
   }
 
   // Digging and nursing get a little head motion through the mandibles and cargo.

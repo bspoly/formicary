@@ -10,6 +10,7 @@ import {
 } from '../data/constants.js';
 import { killAnt } from '../ants/death.js';
 import { freeBrood } from '../brood/brood.js';
+import { deposit } from '../pheromone/field.js';
 import { rand } from '../sim/rng.js';
 import { yearFraction } from '../sim/time.js';
 import { PEAK_FRACTION, seasonalMean } from '../surface/weather.js';
@@ -17,6 +18,8 @@ import { cancelSite } from './digging.js';
 import { fillCell } from './nest.js';
 
 const CLIMATE_PERIOD = 60;
+const TRAFFIC_FADE = 0.97;
+const CAVE_ALARM = 10;
 const THERMAL_DEPTH = 28;
 /** Decomposition and the sun on the mound keep the ground a little warmer than the air's mean. */
 const SOIL_WARMTH = 5;
@@ -47,8 +50,10 @@ function soilTemperature(world, depth) {
 export function stepClimate(world, colony) {
   const nest = colony.nest;
   if (world.tick % CLIMATE_PERIOD !== 0) return;
-  const { w, h, temp, hum, moist, soil } = nest;
+  const { w, h, temp, hum, moist, soil, traffic } = nest;
   const rain = world.weather.rain;
+  // Traffic is a recent memory, not a lifetime count.
+  for (let i = 0; i < traffic.length; i++) traffic[i] *= TRAFFIC_FADE;
   const profile = new Float32Array(h);
   for (let y = 0; y < h; y++) profile[y] = soilTemperature(world, y);
   const rainIn = (rain * world.params.moistureGain * CLIMATE_PERIOD) / TICKS_PER_DAY;
@@ -125,6 +130,8 @@ export function stepFlood(world, colony) {
   if (inflow && !nest.floodActive) {
     nest.floodActive = true;
     world.chronicleEvents.push({ type: 'floodStart', colony: colony.id, tick: world.tick });
+    colony.alarm = 1;
+    deposit(nest.fields.alarm, nest.entrances[0].nx % w, 1, CAVE_ALARM);
   }
   let total = 0;
   for (let y = h - 2; y >= 0; y--) {
@@ -225,6 +232,7 @@ function checkCaveIns(world, colony) {
     const filled = roof.slice(0, fall);
     const deaths = crushContents(world, colony, filled);
     for (const cell of filled) fillCell(nest, cell);
+    deposit(nest.fields.alarm, c.cx, c.cy, CAVE_ALARM);
     c.dug = Math.max(0, c.dug - filled.length);
     world.chronicleEvents.push({
       type: 'caveIn',

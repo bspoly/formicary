@@ -15,6 +15,7 @@ import {
   TR_LOG,
   TR_PATH,
   TR_STONE,
+  TR_TWIG,
   TR_WALL,
 } from '../data/constants.js';
 import { valueNoise } from '../surface/noise.js';
@@ -46,6 +47,7 @@ const PALETTE = {
   [TR_LOG]: [92, 62, 40],
   [TR_WALL]: [122, 84, 70],
   [TR_BARRIER]: [100, 92, 80],
+  [TR_TWIG]: [98, 70, 44],
 };
 
 /** Distance from each cell to the nearest solid, in cells, capped. Used for soft shadows. */
@@ -107,7 +109,8 @@ export function renderTerrain(surface, scale = 4) {
         solidNow === TR_STONE ||
         solidNow === TR_LOG ||
         solidNow === TR_WALL ||
-        solidNow === TR_BARRIER;
+        solidNow === TR_BARRIER ||
+        solidNow === TR_TWIG;
       const type = isSolid ? solidNow : terrain[cy * w + cx];
       const base = PALETTE[type];
       const grain = hash(x, y);
@@ -130,6 +133,8 @@ export function renderTerrain(surface, scale = 4) {
       } else if (type === TR_STONE) {
         const crack = valueNoise(fx * 0.9, fy * 0.9, 3);
         k = 0.7 + crack * 0.55 + (grain - 0.5) * 0.08;
+      } else if (type === TR_TWIG) {
+        k = 0.75 + (valueNoise(fx * 2.4, fy * 2.4, 2) - 0.5) * 0.7;
       } else if (type === TR_LOG) {
         const bark = Math.sin((fx + fy) * 3.2 + valueNoise(fx * 0.5, fy * 0.5, 2) * 9);
         k = 0.65 + bark * 0.2 + (grain - 0.5) * 0.12;

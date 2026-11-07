@@ -80,6 +80,7 @@
   var S_ISOLATE = 26;
   var S_DUMP_SOIL = 27;
   var S_HOME = 28;
+  var S_SEEK_CORPSE_OUTSIDE = 29;
   var STATE_NAMES = [
     "resting",
     "walking through the nest",
@@ -109,7 +110,8 @@
     "dormant",
     "isolating, sick",
     "dumping soil",
-    "inside the home nest"
+    "inside the home nest",
+    "looking for the dead"
   ];
   var L_NONE = 0;
   var L_DRY = 1;
@@ -158,8 +160,9 @@
   var TR_LOG = 7;
   var TR_WALL = 8;
   var TR_BARRIER = 9;
-  var TERRAIN_SPEED = [1, 0.75, 0.65, 1.05, 1.15, 0.7, 0, 0, 0, 0];
-  var TERRAIN_PERSIST = [1, 0.8, 0.7, 1.1, 1.3, 0.8, 1, 1, 1, 1];
+  var TR_TWIG = 10;
+  var TERRAIN_SPEED = [1, 0.75, 0.65, 1.05, 1.15, 0.7, 0, 0, 0, 0, 0];
+  var TERRAIN_PERSIST = [1, 0.8, 0.7, 1.1, 1.3, 0.8, 1, 1, 1, 1, 1];
   var BLOCK_SOLID = 1;
   var BLOCK_WATER = 2;
   var SOIL_AIR = 0;
@@ -366,6 +369,7 @@
   }
 
   // src/data/campaign.js
+  var hasRoom = (w, type) => w.colonies[0].nest.chambers.some((c) => c.type === type && c.state === "ready");
   var adults = (w) => w.colonies[0].counts.workers + w.colonies[0].counts.soldiers;
   var food = (w) => w.colonies[0].stores.dry + w.colonies[0].stores.wet;
   var days = (w) => Math.floor(w.tick / TICKS_PER_DAY);
@@ -563,313 +567,114 @@
       check: (w) => w.colonies.length > 1 && w.colonies.slice(1).every((c) => c.extinct)
     }
   ];
+  var DISCOVERIES = [
+    {
+      id: "trails",
+      kind: "foraging",
+      title: "Scent trails",
+      text: "Foragers have started laying a path others can follow.",
+      check: (w) => w.colonies[0].ledger.foraged > 20
+    },
+    {
+      id: "recruitment",
+      kind: "foraging",
+      title: "Passing the word",
+      text: "Ants are telling nestmates where the good food is.",
+      check: (w) => (w.colonies[0].stats.recruited ?? 0) > 10
+    },
+    {
+      id: "tandem",
+      kind: "foraging",
+      title: "Tandem running",
+      text: "One ant teaching another a route, step by step.",
+      check: (w) => (w.colonies[0].stats.tandemRuns ?? 0) > 0
+    },
+    {
+      id: "groupCarry",
+      kind: "foraging",
+      title: "Group carrying",
+      text: "Several ants hauling something none could move alone.",
+      check: (w) => (w.colonies[0].stats.groupCarries ?? 0) > 0
+    },
+    {
+      id: "aphids",
+      kind: "foraging",
+      title: "Aphid herding",
+      text: "Ants tending a herd, milking it for honeydew.",
+      check: (w) => !!w.colonies[0].discoveries.aphids
+    },
+    {
+      id: "fungus",
+      kind: "foraging",
+      title: "Fungus farming",
+      text: "Leaves grow a garden below ground, and the garden feeds the colony.",
+      check: (w) => !!w.colonies[0].discoveries.fungus
+    },
+    {
+      id: "bridges",
+      kind: "foraging",
+      title: "Living bridges",
+      text: "Ants linking their bodies so that others can cross water.",
+      check: (w) => (w.colonies[0].stats.bridgeLinks ?? 0) > 0
+    },
+    {
+      id: "nursery",
+      kind: "architecture",
+      title: "A separate nursery",
+      text: "The brood now has a room of its own.",
+      check: (w) => hasRoom(w, CH_NURSERY)
+    },
+    {
+      id: "granary",
+      kind: "architecture",
+      title: "A granary",
+      text: "Food is kept in a room set aside for it.",
+      check: (w) => hasRoom(w, CH_STORE)
+    },
+    {
+      id: "hibernaculum",
+      kind: "architecture",
+      title: "Deep winter quarters",
+      text: "A room far enough down that the frost cannot reach it.",
+      check: (w) => hasRoom(w, CH_HIBERNATE)
+    },
+    {
+      id: "sanitation",
+      kind: "architecture",
+      title: "Sanitation",
+      text: "Waste and the dead now have somewhere to go that is not the nursery.",
+      check: (w) => hasRoom(w, CH_WASTE) || hasRoom(w, CH_GRAVE)
+    },
+    {
+      id: "ventilation",
+      kind: "architecture",
+      title: "Ventilation",
+      text: "A shaft to the surface lets the nest breathe.",
+      check: (w) => w.colonies[0].nest.vents.length > 0
+    },
+    {
+      id: "secondDoor",
+      kind: "architecture",
+      title: "A second way out",
+      text: "The colony has more than one entrance.",
+      check: (w) => w.colonies[0].nest.entrances.length > 1
+    },
+    {
+      id: "guardPost",
+      kind: "defence",
+      title: "A guard post",
+      text: "A room beside the entrance, for those who watch the door.",
+      check: (w) => hasRoom(w, CH_GUARD)
+    },
+    {
+      id: "soldiers",
+      kind: "defence",
+      title: "A soldier caste",
+      text: "Big-headed workers who eat but do not gather.",
+      check: (w) => w.colonies[0].counts.soldiers >= 10
+    }
+  ];
   var scenarioById = (id) => SCENARIOS.find((s) => s.id === id);
-
-  // src/sim/rng.js
-  function createRng(seed) {
-    const r = { s: [2654435769, 608135816, 3084996962, (seed | 0) ^ 1540483477] };
-    for (let i = 0; i < 16; i++) nextU32(r);
-    return r;
-  }
-  function nextU32(r) {
-    const s = r.s;
-    const a = s[0];
-    const b = s[1];
-    const c = s[2];
-    const d = s[3];
-    const t = (a + b | 0) + d | 0;
-    s[3] = d + 1 | 0;
-    s[0] = b ^ b >>> 9;
-    s[1] = c + (c << 3) | 0;
-    s[2] = (c << 21 | c >>> 11) + t;
-    s[2] |= 0;
-    return t >>> 0;
-  }
-  function rand(r) {
-    return nextU32(r) / 4294967296;
-  }
-  function range(r, a, b) {
-    return a + (b - a) * rand(r);
-  }
-  function randInt(r, n) {
-    return Math.floor(rand(r) * n);
-  }
-  function chance(r, p) {
-    return rand(r) < p;
-  }
-  function gauss(r) {
-    return (rand(r) + rand(r) + rand(r) + rand(r) - 2) * 1.732;
-  }
-  function pick(r, list) {
-    return list[randInt(r, list.length)];
-  }
-  function pickWeighted(r, items, weightOf) {
-    let total = 0;
-    for (const it of items) total += weightOf(it);
-    let t = rand(r) * total;
-    for (const it of items) {
-      t -= weightOf(it);
-      if (t <= 0) return it;
-    }
-    return items[items.length - 1];
-  }
-  function deriveRng(seed, label) {
-    let h = seed | 0;
-    for (let i = 0; i < label.length; i++) h = Math.imul(h ^ label.charCodeAt(i), 16777619);
-    return createRng(h);
-  }
-
-  // src/ants/pool.js
-  function createAntPool(capacity = MAX_ANTS) {
-    const n = capacity;
-    const free = new Int32Array(n);
-    for (let i = 0; i < n; i++) free[i] = n - 1 - i;
-    return {
-      capacity: n,
-      freeTop: n,
-      free,
-      top: 0,
-      count: 0,
-      alive: new Uint8Array(n),
-      gen: new Uint32Array(n),
-      colony: new Uint8Array(n),
-      caste: new Uint8Array(n),
-      task: new Uint8Array(n),
-      state: new Uint8Array(n),
-      layer: new Uint8Array(n),
-      x: new Float32Array(n),
-      y: new Float32Array(n),
-      h: new Float32Array(n),
-      size: new Float32Array(n),
-      age: new Float32Array(n),
-      life: new Float32Array(n),
-      // Float64 so that the food ledger stays exact over long runs.
-      crop: new Float64Array(n),
-      load: new Float64Array(n),
-      loadType: new Uint8Array(n),
-      loadQ: new Float32Array(n),
-      health: new Float32Array(n),
-      infection: new Float32Array(n),
-      memX: new Float32Array(n),
-      memY: new Float32Array(n),
-      memQ: new Float32Array(n),
-      memV: new Float32Array(n),
-      homeX: new Float32Array(n),
-      homeY: new Float32Array(n),
-      steps: new Float32Array(n),
-      tripLen: new Float32Array(n),
-      timer: new Int32Array(n),
-      wall: new Uint8Array(n),
-      wallD: new Float32Array(n),
-      side: new Int8Array(n),
-      nav: new Uint8Array(n),
-      after: new Uint8Array(n),
-      target: new Int32Array(n),
-      targetGen: new Uint32Array(n),
-      noise: new Float32Array(n),
-      thresholds: new Float32Array(n * NUM_TASKS),
-      history: new Int32Array(n * HISTORY_LEN),
-      historyTop: new Uint8Array(n)
-    };
-  }
-  function allocAnt(ants) {
-    if (ants.freeTop === 0) return -1;
-    const i = ants.free[--ants.freeTop];
-    ants.alive[i] = 1;
-    ants.gen[i]++;
-    ants.count++;
-    if (i >= ants.top) ants.top = i + 1;
-    ants.historyTop[i] = 0;
-    ants.history.fill(0, i * HISTORY_LEN, (i + 1) * HISTORY_LEN);
-    ants.thresholds.fill(0.5, i * NUM_TASKS, (i + 1) * NUM_TASKS);
-    ants.load[i] = 0;
-    ants.loadType[i] = 0;
-    ants.loadQ[i] = 0;
-    ants.memQ[i] = 0;
-    ants.infection[i] = 0;
-    ants.steps[i] = 0;
-    ants.tripLen[i] = 0;
-    ants.timer[i] = 0;
-    ants.wall[i] = 0;
-    ants.target[i] = -1;
-    ants.side[i] = 1;
-    ants.health[i] = 1;
-    return i;
-  }
-  function freeAnt(ants, i) {
-    ants.alive[i] = 0;
-    ants.count--;
-    ants.free[ants.freeTop++] = i;
-    while (ants.top > 0 && !ants.alive[ants.top - 1]) ants.top--;
-  }
-  function logHistory(world, i, code) {
-    const ants = world.ants;
-    const t = ants.historyTop[i];
-    ants.history[i * HISTORY_LEN + t % HISTORY_LEN] = world.tick * 64 + code;
-    ants.historyTop[i] = (t + 1) % 251;
-  }
-
-  // src/ants/tasks.js
-  var MIN_THRESHOLD = 0.05;
-  var MAX_THRESHOLD = 2;
-  var DESIRED_RESERVE_DAYS = [8, 8, 22, 6];
-  var FORAGE_MIN_TEMP = 8;
-  var FORAGE_FULL_TEMP = 13;
-  var NURSE_LOAD = 7;
-  var GUARD_SHARE = 0.04;
-  var SCOUT_SHARE = 0.03;
-  var DIG_SHARE = 0.03;
-  var FORAGE_SHARE = 0.32;
-  var FARM_LOAD = 12;
-  var UNDERTAKE_LOAD = 6;
-  var ALARM_STAYS_HOME = 0.8;
-  var PANIC_RESERVE_DAYS = 3;
-  var PANIC_MULTIPLIER = 2.5;
-  var DIG_RESERVE_DAYS = 4;
-  function ageFactor(task, f) {
-    switch (task) {
-      case T_NURSE:
-        return 0.55 + 2.2 * f;
-      case T_FORAGE:
-        return 1.7 - 1.3 * f;
-      case T_SCOUT:
-        return 1.8 - 1.4 * f;
-      case T_GUARD:
-        return 1.4 - 0.8 * f;
-      case T_DIG:
-        return 1 + 1.2 * Math.abs(f - 0.35);
-      case T_UNDERTAKE:
-        return 1 + Math.abs(f - 0.4);
-      default:
-        return 1;
-    }
-  }
-  function initThresholds(world, i, colony) {
-    const A = world.ants;
-    const noise = world.params.thresholdNoise;
-    const base = colony.genome ? colony.genome.thresholds : null;
-    for (let t = 0; t < NUM_TASKS; t++) {
-      const mean = base ? base[t] : 0.5;
-      const v = mean * Math.exp(noise * gauss(world.rng));
-      A.thresholds[i * NUM_TASKS + t] = Math.min(MAX_THRESHOLD, Math.max(MIN_THRESHOLD, v));
-    }
-  }
-  function surfaceWarmth(temp) {
-    if (temp <= FORAGE_MIN_TEMP) return 0;
-    if (temp >= FORAGE_FULL_TEMP) return 1;
-    return (temp - FORAGE_MIN_TEMP) / (FORAGE_FULL_TEMP - FORAGE_MIN_TEMP);
-  }
-  function computeStimuli(world, colony) {
-    const p = world.params;
-    const c = colony.counts;
-    const s = colony.stimuli;
-    const by = c.byTask;
-    const adults2 = Math.max(1, c.workers + c.soldiers);
-    const bias = colony.policy.taskBias;
-    const food2 = colony.stores.dry + colony.stores.wet;
-    const daily = adults2 * p.metabolism * TICKS_PER_DAY + c.larvae * 0.25 + 0.5;
-    const desired = DESIRED_RESERVE_DAYS[seasonOf(world.tick)];
-    const reserveDays = food2 / daily;
-    const warmth = surfaceWarmth(world.weather.temp);
-    const light = p.forageNightFactor + (1 - p.forageNightFactor) * daylight(world.tick);
-    const rainDamp = 1 - 0.75 * world.weather.rain;
-    const outside = warmth * light * rainDamp * (1 - ALARM_STAYS_HOME * colony.alarm);
-    const panic = reserveDays < PANIC_RESERVE_DAYS ? PANIC_MULTIPLIER : 1;
-    const foodNeed = panic * 1.4 * desired / (reserveDays + desired * 0.35);
-    s[T_FORAGE] = p.forageDrive * outside * foodNeed / (1 + by[T_FORAGE] / (adults2 * FORAGE_SHARE + 1));
-    const boost = colony.scoutBoostUntil > world.tick ? colony.scoutBoost : 1;
-    const scoutNeed = (0.12 + 0.3 * Math.min(2, foodNeed)) * boost;
-    s[T_SCOUT] = p.forageDrive * outside * scoutNeed / (1 + by[T_SCOUT] / (adults2 * SCOUT_SHARE + 1));
-    s[T_GUARD] = p.guardDrive * (0.1 + 1.2 * colony.alarm) / (1 + by[T_GUARD] / (adults2 * GUARD_SHARE + 1));
-    if (colony.abstractNest) {
-      s[T_NURSE] = 0;
-      s[T_DIG] = 0;
-      s[T_UNDERTAKE] = 0;
-      s[T_FARM] = 0;
-    } else {
-      const broodLoad = c.larvae + 0.25 * c.eggs + 0.1 * c.pupae + 3 * c.queens;
-      s[T_NURSE] = p.nurseDrive * broodLoad / (by[T_NURSE] * NURSE_LOAD + 3);
-      const digNeed = colony.nest ? colony.digNeed * Math.min(1, reserveDays / DIG_RESERVE_DAYS) : 0;
-      s[T_DIG] = p.digDrive * digNeed / (1 + by[T_DIG] / (adults2 * DIG_SHARE + 1));
-      const dirt = (world.corpsesInNest ?? 0) + colony.waste * 0.08;
-      s[T_UNDERTAKE] = dirt / (by[T_UNDERTAKE] * UNDERTAKE_LOAD + 2);
-      const garden = colony.fungus.substrate + colony.fungus.biomass;
-      s[T_FARM] = colony.hasFungusGarden ? garden / (by[T_FARM] * FARM_LOAD + 6) : 0;
-    }
-    for (let t = 1; t < NUM_TASKS; t++) s[t] *= bias[t];
-    if (seasonOf(world.tick) === WINTER || seasonOf(world.tick) === AUTUMN && world.weather.temp < 4) {
-      s[T_DIG] *= 0.1;
-    }
-  }
-  function reconsiderTask(world, i) {
-    const A = world.ants;
-    const caste = A.caste[i];
-    if (caste !== WORKER && caste !== SOLDIER) return;
-    const colony = world.colonies[A.colony[i]];
-    const s = colony.stimuli;
-    const f = Math.min(1, A.age[i] / A.life[i]);
-    const base = i * NUM_TASKS;
-    const r = world.rng;
-    let best = T_IDLE;
-    let bestScore = 0;
-    for (let t = 1; t < NUM_TASKS; t++) {
-      if (caste === SOLDIER && t !== T_GUARD && t !== T_DIG) continue;
-      const st = s[t];
-      if (st <= 0) continue;
-      const th = A.thresholds[base + t] * ageFactor(t, f);
-      const prob = st * st / (st * st + th * th);
-      if (rand(r) >= prob) continue;
-      const score = st / th;
-      if (score > bestScore) {
-        bestScore = score;
-        best = t;
-      }
-    }
-    const reinforce = world.params.taskReinforce;
-    if (best !== T_IDLE && reinforce > 0) {
-      for (let t = 1; t < NUM_TASKS; t++) {
-        const k = base + t;
-        const v = A.thresholds[k] + (t === best ? -reinforce : reinforce * 0.2);
-        A.thresholds[k] = v < MIN_THRESHOLD ? MIN_THRESHOLD : v > MAX_THRESHOLD ? MAX_THRESHOLD : v;
-      }
-    }
-    if (A.task[i] !== best) {
-      A.task[i] = best;
-      logHistory(world, i, best);
-    }
-  }
-
-  // src/surface/noise.js
-  function hash2(x, y) {
-    let h = Math.imul(x, 374761393) + Math.imul(y, 668265263);
-    h = Math.imul(h ^ h >>> 13, 1274126177);
-    return ((h ^ h >>> 16) >>> 0) / 4294967296;
-  }
-  var smooth = (t) => t * t * (3 - 2 * t);
-  function octave(x, y) {
-    const x0 = Math.floor(x);
-    const y0 = Math.floor(y);
-    const fx = smooth(x - x0);
-    const fy = smooth(y - y0);
-    const a = hash2(x0, y0);
-    const b = hash2(x0 + 1, y0);
-    const c = hash2(x0, y0 + 1);
-    const d = hash2(x0 + 1, y0 + 1);
-    return a + (b - a) * fx + (c - a) * fy + (a - b - c + d) * fx * fy;
-  }
-  function valueNoise(x, y, octaves = 4) {
-    let sum = 0;
-    let amp = 1;
-    let norm = 0;
-    let f = 1;
-    for (let k = 0; k < octaves; k++) {
-      sum += octave(x * f + k * 17.3, y * f - k * 9.1) * amp;
-      norm += amp;
-      amp *= 0.5;
-      f *= 2;
-    }
-    return sum / norm;
-  }
 
   // src/pheromone/field.js
   var SLEEP_EPS = 2e-3;
@@ -977,6 +782,320 @@
         if (dx * dx + dy * dy <= r2) f.a[cy * f.w + cx] *= k;
       }
     }
+  }
+
+  // src/sim/rng.js
+  function createRng(seed) {
+    const r = { s: [2654435769, 608135816, 3084996962, (seed | 0) ^ 1540483477] };
+    for (let i = 0; i < 16; i++) nextU32(r);
+    return r;
+  }
+  function nextU32(r) {
+    const s = r.s;
+    const a = s[0];
+    const b = s[1];
+    const c = s[2];
+    const d = s[3];
+    const t = (a + b | 0) + d | 0;
+    s[3] = d + 1 | 0;
+    s[0] = b ^ b >>> 9;
+    s[1] = c + (c << 3) | 0;
+    s[2] = (c << 21 | c >>> 11) + t;
+    s[2] |= 0;
+    return t >>> 0;
+  }
+  function rand(r) {
+    return nextU32(r) / 4294967296;
+  }
+  function range(r, a, b) {
+    return a + (b - a) * rand(r);
+  }
+  function randInt(r, n) {
+    return Math.floor(rand(r) * n);
+  }
+  function chance(r, p) {
+    return rand(r) < p;
+  }
+  function gauss(r) {
+    return (rand(r) + rand(r) + rand(r) + rand(r) - 2) * 1.732;
+  }
+  function pick(r, list) {
+    return list[randInt(r, list.length)];
+  }
+  function pickWeighted(r, items, weightOf) {
+    let total = 0;
+    for (const it of items) total += weightOf(it);
+    let t = rand(r) * total;
+    for (const it of items) {
+      t -= weightOf(it);
+      if (t <= 0) return it;
+    }
+    return items[items.length - 1];
+  }
+  function deriveRng(seed, label) {
+    let h = seed | 0;
+    for (let i = 0; i < label.length; i++) h = Math.imul(h ^ label.charCodeAt(i), 16777619);
+    return createRng(h);
+  }
+
+  // src/ants/pool.js
+  function createAntPool(capacity = MAX_ANTS) {
+    const n = capacity;
+    const free = new Int32Array(n);
+    for (let i = 0; i < n; i++) free[i] = n - 1 - i;
+    return {
+      capacity: n,
+      freeTop: n,
+      free,
+      top: 0,
+      count: 0,
+      alive: new Uint8Array(n),
+      gen: new Uint32Array(n),
+      colony: new Uint8Array(n),
+      caste: new Uint8Array(n),
+      task: new Uint8Array(n),
+      state: new Uint8Array(n),
+      layer: new Uint8Array(n),
+      x: new Float32Array(n),
+      y: new Float32Array(n),
+      h: new Float32Array(n),
+      size: new Float32Array(n),
+      age: new Float32Array(n),
+      life: new Float32Array(n),
+      // Float64 so that the food ledger stays exact over long runs.
+      crop: new Float64Array(n),
+      load: new Float64Array(n),
+      loadType: new Uint8Array(n),
+      loadQ: new Float32Array(n),
+      health: new Float32Array(n),
+      maxHealth: new Float32Array(n),
+      contactTick: new Int32Array(n),
+      infection: new Float32Array(n),
+      memX: new Float32Array(n),
+      memY: new Float32Array(n),
+      memQ: new Float32Array(n),
+      memV: new Float32Array(n),
+      homeX: new Float32Array(n),
+      homeY: new Float32Array(n),
+      steps: new Float32Array(n),
+      tripLen: new Float32Array(n),
+      timer: new Int32Array(n),
+      wall: new Uint8Array(n),
+      wallD: new Float32Array(n),
+      side: new Int8Array(n),
+      nav: new Uint8Array(n),
+      after: new Uint8Array(n),
+      target: new Int32Array(n),
+      targetGen: new Uint32Array(n),
+      noise: new Float32Array(n),
+      thresholds: new Float32Array(n * NUM_TASKS),
+      history: new Int32Array(n * HISTORY_LEN),
+      historyTop: new Uint8Array(n)
+    };
+  }
+  function allocAnt(ants) {
+    if (ants.freeTop === 0) return -1;
+    const i = ants.free[--ants.freeTop];
+    ants.alive[i] = 1;
+    ants.gen[i]++;
+    ants.count++;
+    if (i >= ants.top) ants.top = i + 1;
+    ants.historyTop[i] = 0;
+    ants.history.fill(0, i * HISTORY_LEN, (i + 1) * HISTORY_LEN);
+    ants.thresholds.fill(0.5, i * NUM_TASKS, (i + 1) * NUM_TASKS);
+    ants.load[i] = 0;
+    ants.loadType[i] = 0;
+    ants.loadQ[i] = 0;
+    ants.memQ[i] = 0;
+    ants.infection[i] = 0;
+    ants.steps[i] = 0;
+    ants.tripLen[i] = 0;
+    ants.timer[i] = 0;
+    ants.wall[i] = 0;
+    ants.target[i] = -1;
+    ants.side[i] = 1;
+    ants.health[i] = 1;
+    return i;
+  }
+  function freeAnt(ants, i) {
+    ants.alive[i] = 0;
+    ants.count--;
+    ants.free[ants.freeTop++] = i;
+    while (ants.top > 0 && !ants.alive[ants.top - 1]) ants.top--;
+  }
+  function logHistory(world, i, code) {
+    const ants = world.ants;
+    const t = ants.historyTop[i];
+    ants.history[i * HISTORY_LEN + t % HISTORY_LEN] = world.tick * 64 + code;
+    ants.historyTop[i] = (t + 1) % 251;
+  }
+
+  // src/ants/tasks.js
+  var MIN_THRESHOLD = 0.05;
+  var MAX_THRESHOLD = 2;
+  var DESIRED_RESERVE_DAYS = [8, 8, 22, 6];
+  var FORAGE_MIN_TEMP = 8;
+  var FORAGE_FULL_TEMP = 13;
+  var NURSE_LOAD = 7;
+  var GUARD_SHARE = 0.04;
+  var SCOUT_SHARE = 0.03;
+  var DIG_SHARE = 0.03;
+  var FORAGE_SHARE = 0.32;
+  var FARM_LOAD = 12;
+  var UNDERTAKE_LOAD = 6;
+  var DEATH_SCENT_PER_BODY = 8;
+  var SURFACE_DEAD_WEIGHT = 0.3;
+  var ALARM_STAYS_HOME = 0.8;
+  var COLD_HARDY_DEGREES = 3;
+  var PATROL_SHARE = 0.5;
+  var PANIC_RESERVE_DAYS = 3;
+  var PANIC_MULTIPLIER = 2.5;
+  var DIG_RESERVE_DAYS = 4;
+  function ageFactor(task, f) {
+    switch (task) {
+      case T_NURSE:
+        return 0.55 + 2.2 * f;
+      case T_FORAGE:
+        return 1.7 - 1.3 * f;
+      case T_SCOUT:
+        return 1.8 - 1.4 * f;
+      case T_GUARD:
+        return 1.4 - 0.8 * f;
+      case T_DIG:
+        return 1 + 1.2 * Math.abs(f - 0.35);
+      case T_UNDERTAKE:
+        return 1 + Math.abs(f - 0.4);
+      default:
+        return 1;
+    }
+  }
+  function initThresholds(world, i, colony) {
+    const A = world.ants;
+    const noise = world.params.thresholdNoise;
+    const base = colony.genome ? colony.genome.thresholds : null;
+    for (let t = 0; t < NUM_TASKS; t++) {
+      const mean = base ? base[t] : 0.5;
+      const v = mean * Math.exp(noise * gauss(world.rng));
+      A.thresholds[i * NUM_TASKS + t] = Math.min(MAX_THRESHOLD, Math.max(MIN_THRESHOLD, v));
+    }
+  }
+  function surfaceWarmth(temp) {
+    if (temp <= FORAGE_MIN_TEMP) return 0;
+    if (temp >= FORAGE_FULL_TEMP) return 1;
+    return (temp - FORAGE_MIN_TEMP) / (FORAGE_FULL_TEMP - FORAGE_MIN_TEMP);
+  }
+  function computeStimuli(world, colony) {
+    const p = world.params;
+    const c = colony.counts;
+    const s = colony.stimuli;
+    const by = c.byTask;
+    const adults2 = Math.max(1, c.workers + c.soldiers);
+    const bias = colony.policy.taskBias;
+    const food2 = colony.stores.dry + colony.stores.wet;
+    const daily = adults2 * p.metabolism * TICKS_PER_DAY + c.larvae * 0.25 + 0.5;
+    const desired = DESIRED_RESERVE_DAYS[seasonOf(world.tick)];
+    const reserveDays = food2 / daily;
+    const hardy = colony.genome ? colony.genome.coldHardy * COLD_HARDY_DEGREES : 0;
+    const warmth = surfaceWarmth(world.weather.temp + hardy);
+    const light = p.forageNightFactor + (1 - p.forageNightFactor) * daylight(world.tick);
+    const rainDamp = 1 - 0.75 * world.weather.rain;
+    const outside = warmth * light * rainDamp * (1 - ALARM_STAYS_HOME * colony.alarm);
+    const panic = reserveDays < PANIC_RESERVE_DAYS ? PANIC_MULTIPLIER : 1;
+    const foodNeed = panic * 1.4 * desired / (reserveDays + desired * 0.35);
+    s[T_FORAGE] = p.forageDrive * outside * foodNeed / (1 + by[T_FORAGE] / (adults2 * FORAGE_SHARE + 1));
+    const boost = colony.scoutBoostUntil > world.tick ? colony.scoutBoost : 1;
+    const scoutNeed = (0.12 + 0.3 * Math.min(2, foodNeed)) * boost;
+    s[T_SCOUT] = p.forageDrive * outside * scoutNeed / (1 + by[T_SCOUT] / (adults2 * SCOUT_SHARE + 1));
+    s[T_GUARD] = p.guardDrive * (0.1 + PATROL_SHARE * (colony.species.patrol - 1) * 0.2 + 1.2 * colony.alarm) / (1 + by[T_GUARD] / (adults2 * GUARD_SHARE + 1));
+    if (colony.abstractNest) {
+      s[T_NURSE] = 0;
+      s[T_DIG] = 0;
+      s[T_UNDERTAKE] = 0;
+      s[T_FARM] = 0;
+    } else {
+      const broodLoad = c.larvae + 0.25 * c.eggs + 0.1 * c.pupae + 3 * c.queens;
+      s[T_NURSE] = p.nurseDrive * broodLoad / (by[T_NURSE] * NURSE_LOAD + 3);
+      const digNeed = colony.nest ? colony.digNeed * Math.min(1, reserveDays / DIG_RESERVE_DAYS) : 0;
+      s[T_DIG] = p.digDrive * digNeed / (1 + by[T_DIG] / (adults2 * DIG_SHARE + 1));
+      const scentOfDeath = totalOf(colony.nest.fields.death) / DEATH_SCENT_PER_BODY;
+      const dirt = scentOfDeath + colony.surfaceDead * SURFACE_DEAD_WEIGHT + colony.waste * 0.08;
+      s[T_UNDERTAKE] = dirt / (by[T_UNDERTAKE] * UNDERTAKE_LOAD + 2);
+      const garden = colony.fungus.substrate + colony.fungus.biomass;
+      s[T_FARM] = colony.hasFungusGarden ? garden / (by[T_FARM] * FARM_LOAD + 6) : 0;
+    }
+    for (let t = 1; t < NUM_TASKS; t++) s[t] *= bias[t];
+    if (seasonOf(world.tick) === WINTER || seasonOf(world.tick) === AUTUMN && world.weather.temp < 4) {
+      s[T_DIG] *= 0.1;
+    }
+  }
+  function reconsiderTask(world, i) {
+    const A = world.ants;
+    const caste = A.caste[i];
+    if (caste !== WORKER && caste !== SOLDIER) return;
+    const colony = world.colonies[A.colony[i]];
+    const s = colony.stimuli;
+    const f = Math.min(1, A.age[i] / A.life[i]);
+    const base = i * NUM_TASKS;
+    const r = world.rng;
+    let best = T_IDLE;
+    let bestScore = 0;
+    for (let t = 1; t < NUM_TASKS; t++) {
+      if (caste === SOLDIER && t !== T_GUARD && t !== T_DIG) continue;
+      const st = s[t];
+      if (st <= 0) continue;
+      const th = A.thresholds[base + t] * ageFactor(t, f);
+      const prob = st * st / (st * st + th * th);
+      if (rand(r) >= prob) continue;
+      const score = st / th;
+      if (score > bestScore) {
+        bestScore = score;
+        best = t;
+      }
+    }
+    const reinforce = world.params.taskReinforce;
+    if (best !== T_IDLE && reinforce > 0) {
+      for (let t = 1; t < NUM_TASKS; t++) {
+        const k = base + t;
+        const v = A.thresholds[k] + (t === best ? -reinforce : reinforce * 0.2);
+        A.thresholds[k] = v < MIN_THRESHOLD ? MIN_THRESHOLD : v > MAX_THRESHOLD ? MAX_THRESHOLD : v;
+      }
+    }
+    if (A.task[i] !== best) {
+      A.task[i] = best;
+      logHistory(world, i, best);
+    }
+  }
+
+  // src/surface/noise.js
+  function hash2(x, y) {
+    let h = Math.imul(x, 374761393) + Math.imul(y, 668265263);
+    h = Math.imul(h ^ h >>> 13, 1274126177);
+    return ((h ^ h >>> 16) >>> 0) / 4294967296;
+  }
+  var smooth = (t) => t * t * (3 - 2 * t);
+  function octave(x, y) {
+    const x0 = Math.floor(x);
+    const y0 = Math.floor(y);
+    const fx = smooth(x - x0);
+    const fy = smooth(y - y0);
+    const a = hash2(x0, y0);
+    const b = hash2(x0 + 1, y0);
+    const c = hash2(x0, y0 + 1);
+    const d = hash2(x0 + 1, y0 + 1);
+    return a + (b - a) * fx + (c - a) * fy + (a - b - c + d) * fx * fy;
+  }
+  function valueNoise(x, y, octaves = 4) {
+    let sum = 0;
+    let amp = 1;
+    let norm = 0;
+    let f = 1;
+    for (let k = 0; k < octaves; k++) {
+      sum += octave(x * f + k * 17.3, y * f - k * 9.1) * amp;
+      norm += amp;
+      amp *= 0.5;
+      f *= 2;
+    }
+    return sum / norm;
   }
 
   // src/pheromone/fields.js
@@ -1540,1069 +1659,6 @@
   };
   var HAZARD_KEYS = Object.keys(HAZARD_TYPES);
 
-  // src/ants/spawn.js
-  var MALE_LIFESPAN_DAYS = 18;
-  var GYNE_LIFESPAN_DAYS = 40;
-  var LIFE_VARIATION = 0.18;
-  var SOLDIER_SIZE = 1.45;
-  var MALE_SIZE = 0.8;
-  var QUEEN_SIZE = 1.9;
-  function lifespanOf(world, caste) {
-    const p = world.params;
-    const r = world.rng;
-    const noise = 1 + LIFE_VARIATION * gauss(r);
-    if (caste === QUEEN) return p.queenLifespan * TICKS_PER_YEAR * Math.max(0.3, noise);
-    if (caste === MALE) return MALE_LIFESPAN_DAYS * TICKS_PER_DAY * Math.max(0.3, noise);
-    if (caste === GYNE) return GYNE_LIFESPAN_DAYS * TICKS_PER_DAY * Math.max(0.3, noise);
-    return p.workerLifespan * TICKS_PER_DAY * Math.max(0.3, noise);
-  }
-  function spawnAdult(world, colony, caste, x, y, layer) {
-    const A = world.ants;
-    const i = allocAnt(A);
-    if (i < 0) return -1;
-    const r = world.rng;
-    const species = colony.species;
-    A.colony[i] = colony.id;
-    A.caste[i] = caste;
-    A.layer[i] = layer;
-    A.x[i] = x;
-    A.y[i] = y;
-    A.h[i] = rand(r) * 2 * Math.PI;
-    A.age[i] = 0;
-    A.life[i] = lifespanOf(world, caste);
-    A.noise[i] = Math.max(0.3, 1 + 0.35 * gauss(r));
-    A.task[i] = T_IDLE;
-    A.loadType[i] = L_NONE;
-    A.crop[i] = 0;
-    const main = colony.entrances[0];
-    A.homeX[i] = main.x;
-    A.homeY[i] = main.y;
-    let size = species.size * (1 + 0.08 * gauss(r));
-    if (caste === SOLDIER) size *= SOLDIER_SIZE;
-    if (caste === MALE) size *= MALE_SIZE;
-    if (caste === QUEEN || caste === GYNE) size *= QUEEN_SIZE;
-    A.size[i] = size;
-    A.health[i] = species.health * (caste === SOLDIER ? 2 : caste === QUEEN ? 4 : 1);
-    if (layer === LAYER_NEST) {
-      A.state[i] = caste === QUEEN ? S_QUEEN : S_REST;
-      A.timer[i] = 1 + Math.floor(rand(r) * 40);
-    } else if (layer === LAYER_SURFACE) {
-      A.state[i] = S_RETURN;
-    }
-    initThresholds(world, i, colony);
-    return i;
-  }
-
-  // src/brood/brood.js
-  var STAGE_DAYS = [3, 5, 4];
-  var OPTIMAL_TEMP = 25;
-  var TEMP_WIDTH = 10;
-  var STALL_TEMP = 7;
-  var LARVA_STARVE_DAYS = 4;
-  var EGG_COST = 0.05;
-  var FEED_AMOUNT = 0.18;
-  var FLOOD_LETHAL = 160;
-  var FLOOD_DEPTH = 0.5;
-  var ALATE_MIN_ADULTS = 350;
-  var ALATE_RATE = 0.05;
-  var ALATE_BOOST = 3;
-  var GYNE_SHARE = 0.35;
-  var EMERGENCY_QUEEN_RATE = 0.2;
-  var QUEEN_SIGNAL_LOW = 0.15;
-  var CANNIBAL_RETURN = 0.6;
-  var EMERGE_CROP = 0.3;
-  function createBroodPool(capacity = MAX_BROOD) {
-    const n = capacity;
-    const free = new Int32Array(n);
-    for (let i = 0; i < n; i++) free[i] = n - 1 - i;
-    return {
-      capacity: n,
-      free,
-      freeTop: n,
-      top: 0,
-      count: 0,
-      alive: new Uint8Array(n),
-      stage: new Uint8Array(n),
-      progress: new Float32Array(n),
-      fed: new Float64Array(n),
-      starving: new Float32Array(n),
-      flooded: new Float32Array(n),
-      infection: new Float32Array(n),
-      x: new Float32Array(n),
-      y: new Float32Array(n),
-      carried: new Uint8Array(n),
-      chamber: new Int16Array(n),
-      mother: new Int32Array(n)
-    };
-  }
-  function allocBrood(b) {
-    if (b.freeTop === 0) return -1;
-    const i = b.free[--b.freeTop];
-    b.alive[i] = 1;
-    b.count++;
-    if (i >= b.top) b.top = i + 1;
-    b.progress[i] = 0;
-    b.fed[i] = 0;
-    b.starving[i] = 0;
-    b.flooded[i] = 0;
-    b.infection[i] = 0;
-    b.carried[i] = 0;
-    return i;
-  }
-  function freeBrood(b, i) {
-    b.alive[i] = 0;
-    b.count--;
-    b.free[b.freeTop++] = i;
-    while (b.top > 0 && !b.alive[b.top - 1]) b.top--;
-  }
-  function layEgg(world, colony, queen, cell, chamberId) {
-    const A = world.ants;
-    const b = world.brood;
-    if (A.crop[queen] < EGG_COST) return -1;
-    const i = allocBrood(b);
-    if (i < 0) return -1;
-    const nest = colony.nest;
-    b.stage[i] = EGG;
-    b.x[i] = cell % nest.w + 0.2 + rand(world.rng) * 0.6;
-    b.y[i] = Math.floor(cell / nest.w) + 0.2 + rand(world.rng) * 0.6;
-    b.chamber[i] = chamberId;
-    A.crop[queen] -= EGG_COST;
-    colony.ledger.broodFed += EGG_COST;
-    colony.stats.eggsLaid++;
-    return i;
-  }
-  function developmentRate(temp) {
-    if (temp <= STALL_TEMP) return 0;
-    const d = (temp - OPTIMAL_TEMP) / TEMP_WIDTH;
-    return Math.exp(-0.5 * d * d);
-  }
-  function feedLarva(world, colony, i, amount) {
-    const b = world.brood;
-    b.fed[i] += amount;
-    b.starving[i] = 0;
-    colony.ledger.broodFed += amount;
-  }
-  function isHungry(world, i) {
-    const b = world.brood;
-    return b.alive[i] === 1 && b.stage[i] === LARVA && b.fed[i] < world.params.larvaFood * (b.progress[i] + 0.15);
-  }
-  function chooseCaste(world, colony) {
-    const p = world.params;
-    const r = world.rng;
-    const counts = colony.counts;
-    if (colony.queenSignal < QUEEN_SIGNAL_LOW && counts.queens === 0 && rand(r) < EMERGENCY_QUEEN_RATE)
-      return GYNE;
-    const season = seasonOf(world.tick);
-    const adults2 = counts.workers + counts.soldiers;
-    const food2 = colony.stores.dry + colony.stores.wet;
-    if ((season === SPRING || season === SUMMER) && adults2 > ALATE_MIN_ADULTS && food2 > adults2 * 0.8 && rand(r) < (colony.alateBoostUntil > world.tick ? ALATE_RATE * ALATE_BOOST : ALATE_RATE)) {
-      return rand(r) < GYNE_SHARE ? GYNE : MALE;
-    }
-    if (rand(r) < p.soldierFraction * colony.policy.soldierBias * (1 + Math.min(2, colony.alarm * 2)))
-      return SOLDIER;
-    return WORKER;
-  }
-  function emerge(world, colony, i) {
-    const b = world.brood;
-    const caste = chooseCaste(world, colony);
-    const a = spawnAdult(world, colony, caste, b.x[i], b.y[i], LAYER_NEST);
-    if (a >= 0) {
-      world.ants.crop[a] = EMERGE_CROP;
-      colony.ledger.recycled += EMERGE_CROP;
-      colony.stats.emerged++;
-      if (colony.stats.emerged === 1)
-        world.chronicleEvents.push({ type: "firstWorker", colony: colony.id, tick: world.tick });
-      if (caste === GYNE)
-        world.chronicleEvents.push({ type: "gyneEmerged", colony: colony.id, tick: world.tick });
-    }
-    freeBrood(b, i);
-  }
-  function dropCarriedBrood(world, antIndex) {
-    const A = world.ants;
-    const b = world.brood;
-    const k = A.target[antIndex];
-    if (k >= 0 && k < b.capacity && b.alive[k] && b.carried[k]) {
-      b.carried[k] = 0;
-      b.x[k] = A.x[antIndex];
-      b.y[k] = A.y[antIndex];
-    }
-    A.loadType[antIndex] = L_NONE;
-    A.load[antIndex] = 0;
-  }
-  function stepBrood(world) {
-    const b = world.brood;
-    if (!b.count) return;
-    const colony = world.colonies[0];
-    const nest = colony.nest;
-    if (!nest) return;
-    const p = world.params;
-    const STARVE_LIMIT = LARVA_STARVE_DAYS * TICKS_PER_DAY;
-    const speed = p.broodSpeed / TICKS_PER_DAY;
-    for (let i = 0; i < b.top; i++) {
-      if (!b.alive[i]) continue;
-      const cell = (b.y[i] | 0) * nest.w + (b.x[i] | 0);
-      if (b.carried[i] === 0 && nest.water[cell] > FLOOD_DEPTH) {
-        b.flooded[i] += 1;
-        if (b.flooded[i] > FLOOD_LETHAL) {
-          colony.stats.broodLost++;
-          colony.deaths[D_DROWN]++;
-          freeBrood(b, i);
-          continue;
-        }
-      }
-      const stage = b.stage[i];
-      let rate = developmentRate(nest.temp[cell]) * speed;
-      if (stage === LARVA) {
-        if (b.fed[i] < p.larvaFood * b.progress[i]) {
-          rate = 0;
-          b.starving[i] += 1;
-          if (b.starving[i] > STARVE_LIMIT) {
-            colony.stats.broodLost++;
-            freeBrood(b, i);
-            continue;
-          }
-        }
-      }
-      b.progress[i] += rate / STAGE_DAYS[stage];
-      if (b.progress[i] >= 1) {
-        if (stage === PUPA) {
-          emerge(world, colony, i);
-        } else {
-          b.stage[i] = stage + 1;
-          b.progress[i] = 0;
-          if (stage === LARVA) b.fed[i] = 0;
-        }
-      }
-    }
-  }
-  function cannibalise(world, colony, antIndex) {
-    const b = world.brood;
-    const A = world.ants;
-    for (let tries = 0; tries < 6; tries++) {
-      const i = Math.floor(rand(world.rng) * b.top);
-      if (!b.alive[i] || b.carried[i] || b.stage[i] !== EGG) continue;
-      freeBrood(b, i);
-      const got = EGG_COST * CANNIBAL_RETURN;
-      A.crop[antIndex] += got;
-      colony.ledger.recycled += got;
-      colony.stats.broodEaten++;
-      return got;
-    }
-    return 0;
-  }
-
-  // src/ants/spatial.js
-  function buildSpatial(world) {
-    const { ants: A, surface, cache } = world;
-    const sw = (surface.w >> 1) + 1;
-    const sh = (surface.h >> 1) + 1;
-    if (!cache.spatialS) {
-      cache.spatialS = new Int32Array(sw * sh);
-      cache.spatialW = sw;
-      cache.spatialH = sh;
-      cache.spatialNext = new Int32Array(A.capacity);
-      const nest = world.colonies.find((c) => c.nest)?.nest;
-      cache.spatialNestW = nest ? (nest.w >> 1) + 1 : 1;
-      cache.spatialNestH = nest ? (nest.h >> 1) + 1 : 1;
-      cache.spatialN = new Int32Array(cache.spatialNestW * cache.spatialNestH);
-    }
-    const headS = cache.spatialS;
-    const headN = cache.spatialN;
-    const next = cache.spatialNext;
-    const nw = cache.spatialNestW;
-    headS.fill(-1);
-    headN.fill(-1);
-    for (let i = 0; i < A.top; i++) {
-      if (!A.alive[i]) continue;
-      const layer = A.layer[i];
-      if (layer === LAYER_SURFACE) {
-        const c = (A.y[i] / SPATIAL_CELL | 0) * sw + (A.x[i] / SPATIAL_CELL | 0);
-        next[i] = headS[c];
-        headS[c] = i;
-      } else if (layer === LAYER_NEST) {
-        const c = (A.y[i] / SPATIAL_CELL | 0) * nw + (A.x[i] / SPATIAL_CELL | 0);
-        next[i] = headN[c];
-        headN[c] = i;
-      }
-    }
-  }
-  function anyNeighbour(world, i, radius, fn) {
-    const { ants: A, cache } = world;
-    const surface = A.layer[i] === LAYER_SURFACE;
-    const head = surface ? cache.spatialS : cache.spatialN;
-    const gw = surface ? cache.spatialW : cache.spatialNestW;
-    const gh = surface ? cache.spatialH : cache.spatialNestH;
-    const next = cache.spatialNext;
-    const x = A.x[i];
-    const y = A.y[i];
-    const r2 = radius * radius;
-    const x0 = Math.max(0, (x - radius) / SPATIAL_CELL | 0);
-    const x1 = Math.min(gw - 1, (x + radius) / SPATIAL_CELL | 0);
-    const y0 = Math.max(0, (y - radius) / SPATIAL_CELL | 0);
-    const y1 = Math.min(gh - 1, (y + radius) / SPATIAL_CELL | 0);
-    for (let cy = y0; cy <= y1; cy++) {
-      for (let cx = x0; cx <= x1; cx++) {
-        for (let j = head[cy * gw + cx]; j !== -1; j = next[j]) {
-          if (j === i || !A.alive[j] || A.layer[j] !== A.layer[i]) continue;
-          const dx = A.x[j] - x;
-          const dy = A.y[j] - y;
-          if (dx * dx + dy * dy <= r2 && fn(j)) return true;
-        }
-      }
-    }
-    return false;
-  }
-  function forAntsNear(world, x, y, radius, fn) {
-    const { ants: A, cache } = world;
-    const head = cache.spatialS;
-    const gw = cache.spatialW;
-    const gh = cache.spatialH;
-    const next = cache.spatialNext;
-    const r2 = radius * radius;
-    const x0 = Math.max(0, (x - radius) / SPATIAL_CELL | 0);
-    const x1 = Math.min(gw - 1, (x + radius) / SPATIAL_CELL | 0);
-    const y0 = Math.max(0, (y - radius) / SPATIAL_CELL | 0);
-    const y1 = Math.min(gh - 1, (y + radius) / SPATIAL_CELL | 0);
-    for (let cy = y0; cy <= y1; cy++) {
-      for (let cx = x0; cx <= x1; cx++) {
-        for (let j = head[cy * gw + cx]; j !== -1; j = next[j]) {
-          if (!A.alive[j] || A.layer[j] !== LAYER_SURFACE) continue;
-          const dx = A.x[j] - x;
-          const dy = A.y[j] - y;
-          if (dx * dx + dy * dy <= r2) fn(j);
-        }
-      }
-    }
-  }
-
-  // src/ants/move.js
-  var TABLE_BITS = 12;
-  var TABLE_SIZE = 1 << TABLE_BITS;
-  var TABLE_MASK = TABLE_SIZE - 1;
-  var TABLE_SCALE = TABLE_SIZE / (2 * Math.PI);
-  var SIN = new Float32Array(TABLE_SIZE);
-  var COS = new Float32Array(TABLE_SIZE);
-  for (let i = 0; i < TABLE_SIZE; i++) {
-    SIN[i] = Math.sin(i / TABLE_SIZE * 2 * Math.PI);
-    COS[i] = Math.cos(i / TABLE_SIZE * 2 * Math.PI);
-  }
-  var sinOf = (h) => SIN[h * TABLE_SCALE & TABLE_MASK];
-  var cosOf = (h) => COS[h * TABLE_SCALE & TABLE_MASK];
-  function angleDiff(to, from) {
-    let d = (to - from) % (2 * Math.PI);
-    if (d > Math.PI) d -= 2 * Math.PI;
-    else if (d < -Math.PI) d += 2 * Math.PI;
-    return d;
-  }
-  function isBlocked(surface, x, y, mask) {
-    const cx = x | 0;
-    const cy = y | 0;
-    if (x < 0 || y < 0 || cx >= surface.w || cy >= surface.h) return true;
-    return (surface.block[cy * surface.w + cx] & mask) !== 0;
-  }
-  function lineClear(surface, x0, y0, x1, y1, mask = BLOCK_SOLID | BLOCK_WATER) {
-    const dx = x1 - x0;
-    const dy = y1 - y0;
-    const n = Math.ceil(Math.max(Math.abs(dx), Math.abs(dy)));
-    for (let k = 1; k <= n; k++) {
-      const t = k / n;
-      if (isBlocked(surface, x0 + dx * t, y0 + dy * t, mask)) return false;
-    }
-    return true;
-  }
-  var WALL_MEMORY = 24;
-  var WALL_TURN = 0.45;
-  var WALL_TRIES = 8;
-  var WALL_HUG = 0.1;
-  var WALL_SNIFF = 5;
-  var STEER_FRACTION = 0.45;
-  var BELOW_CELL_EDGE = 0.999;
-  function placeAnt(A, i, x, y) {
-    A.x[i] = x;
-    A.y[i] = y;
-    if ((A.x[i] | 0) !== (x | 0)) A.x[i] = (x | 0) + BELOW_CELL_EDGE;
-    if ((A.y[i] | 0) !== (y | 0)) A.y[i] = (y | 0) + BELOW_CELL_EDGE;
-  }
-  function chooseWallSide(world, i, h, guide) {
-    if (guide) {
-      const A = world.ants;
-      const w = world.surface.w;
-      const hh = world.surface.h;
-      const read = (sign) => {
-        const a = h + sign * Math.PI * 0.5;
-        const x = A.x[i] + cosOf(a) * WALL_SNIFF | 0;
-        const y = A.y[i] + sinOf(a) * WALL_SNIFF | 0;
-        return x >= 0 && y >= 0 && x < w && y < hh ? guide[y * w + x] : 0;
-      };
-      const left = read(-1);
-      const right = read(1);
-      if (left > right) return -1;
-      if (right > left) return 1;
-    }
-    return rand(world.rng) < 0.5 ? -1 : 1;
-  }
-  function stepForward(world, i, speed, mask = BLOCK_SOLID | BLOCK_WATER, guide = null) {
-    const A = world.ants;
-    const s = world.surface;
-    const h = A.h[i];
-    const nx = A.x[i] + cosOf(h) * speed;
-    const ny = A.y[i] + sinOf(h) * speed;
-    if (!isBlocked(s, nx, ny, mask)) {
-      placeAnt(A, i, nx, ny);
-      A.tripLen[i] += speed;
-      if (A.wall[i] > 0) {
-        A.wall[i]--;
-        A.h[i] = h - A.side[i] * WALL_HUG;
-      }
-      return true;
-    }
-    if (A.wall[i] === 0) {
-      A.side[i] = chooseWallSide(world, i, h, guide);
-      A.wallD[i] = Math.hypot(A.homeX[i] - A.x[i], A.homeY[i] - A.y[i]);
-    }
-    A.wall[i] = WALL_MEMORY;
-    const side = A.side[i];
-    for (let k = 1; k <= WALL_TRIES; k++) {
-      const nh = h + side * k * WALL_TURN;
-      const tx = A.x[i] + cosOf(nh) * speed;
-      const ty = A.y[i] + sinOf(nh) * speed;
-      if (!isBlocked(s, tx, ty, mask)) {
-        A.h[i] = nh;
-        placeAnt(A, i, tx, ty);
-        A.tripLen[i] += speed;
-        return true;
-      }
-    }
-    A.side[i] = -side;
-    A.h[i] = h + Math.PI;
-    return false;
-  }
-  function senseAlong(a, block, fw, fh, x, y, heading, dist) {
-    const c = cosOf(heading);
-    const s = sinOf(heading);
-    const sx = x + c * dist | 0;
-    const sy = y + s * dist | 0;
-    if (sx < 0 || sy < 0 || sx >= fw || sy >= fh) return 0;
-    if (block[sy * fw + sx] & BLOCK_SOLID) return 0;
-    const x1 = x + c * dist / 3 | 0;
-    const y1 = y + s * dist / 3 | 0;
-    if (block[y1 * fw + x1] & BLOCK_SOLID) return 0;
-    const x2 = x + c * dist * 2 / 3 | 0;
-    const y2 = y + s * dist * 2 / 3 | 0;
-    if (block[y2 * fw + x2] & BLOCK_SOLID) return 0;
-    return a[sy * fw + sx];
-  }
-  function steerByField(world, i, a, fw, fh, turnScale = 1) {
-    const A = world.ants;
-    const p = world.params;
-    const x = A.x[i];
-    const y = A.y[i];
-    const h = A.h[i];
-    const ang = p.senseAngle;
-    const dist = p.senseDist;
-    const k = p.senseK;
-    const block = world.surface.block;
-    const L = senseAlong(a, block, fw, fh, x, y, h - ang, dist);
-    const F = senseAlong(a, block, fw, fh, x, y, h, dist);
-    const R = senseAlong(a, block, fw, fh, x, y, h + ang, dist);
-    const best = L > F ? L > R ? L : R : F > R ? F : R;
-    if (best <= 0) return 0;
-    const wL = (k + L) * (k + L);
-    const wF = (k + F) * (k + F);
-    const wR = (k + R) * (k + R);
-    const t = rand(world.rng) * (wL + wF + wR);
-    const turn = ang * STEER_FRACTION * turnScale;
-    if (t < wL) A.h[i] = h - turn;
-    else if (t >= wL + wF) A.h[i] = h + turn;
-    return best;
-  }
-
-  // src/ants/recruitment.js
-  var REPORT_SLOTS = 16;
-  var REPORT_LIFETIME = 900;
-  var TRIP_OVERHEAD = 20;
-  var SWITCH_MARGIN = 1.15;
-  var HEED_CHANCE = 0.7;
-  var DOOR_RING = 8;
-  var DOOR_DIRECTIONS = 12;
-  var DOOR_WEIGHTS = new Float64Array(DOOR_DIRECTIONS);
-  var DOOR_NO_TRAIL = 0.05;
-  var EXPLORE_CHANCE = 0.06;
-  var MEMORY_LEAN = 0.3;
-  var PAINT_CURIOSITY = 0.3;
-  var PAINT_NOTICED = 0.5;
-  function reportSite(world, i, colony) {
-    const A = world.ants;
-    const value = A.loadQ[i] / (A.tripLen[i] + TRIP_OVERHEAD);
-    A.memV[i] = value;
-    colony.reports ?? (colony.reports = []);
-    colony.reportAt ?? (colony.reportAt = 0);
-    const entry = { x: A.memX[i], y: A.memY[i], q: A.memQ[i], v: value, t: world.tick };
-    if (colony.reports.length < REPORT_SLOTS) colony.reports.push(entry);
-    else colony.reports[colony.reportAt] = entry;
-    colony.reportAt = (colony.reportAt + 1) % REPORT_SLOTS;
-  }
-  function listenForNews(world, i, colony) {
-    const A = world.ants;
-    const reports = colony.reports;
-    if (!reports || !reports.length || rand(world.rng) >= HEED_CHANCE) return;
-    const r = reports[Math.floor(rand(world.rng) * reports.length)];
-    if (world.tick - r.t > REPORT_LIFETIME) return;
-    const own = A.memQ[i] > 0 ? A.memV[i] : 0;
-    if (r.v <= own * SWITCH_MARGIN) return;
-    A.memX[i] = r.x;
-    A.memY[i] = r.y;
-    A.memQ[i] = r.q;
-    A.memV[i] = r.v;
-    colony.stats.recruited = (colony.stats.recruited ?? 0) + 1;
-  }
-  function headingFromScent(world, i, field, minimum) {
-    const A = world.ants;
-    const s = world.surface;
-    const k = world.params.senseK;
-    let total = 0;
-    let scent = 0;
-    for (let d = 0; d < DOOR_DIRECTIONS; d++) {
-      const a = d / DOOR_DIRECTIONS * 2 * Math.PI;
-      const c = senseAlong(field, s.block, s.w, s.h, A.x[i], A.y[i], a, DOOR_RING);
-      scent += c;
-      DOOR_WEIGHTS[d] = (k + c) * (k + c);
-      total += DOOR_WEIGHTS[d];
-    }
-    if (scent < minimum) return null;
-    let t = rand(world.rng) * total;
-    let pick3 = 0;
-    for (; pick3 < DOOR_DIRECTIONS - 1; pick3++) {
-      t -= DOOR_WEIGHTS[pick3];
-      if (t <= 0) break;
-    }
-    return pick3 / DOOR_DIRECTIONS * 2 * Math.PI;
-  }
-  function curiousAboutPaint(world, i, colony) {
-    if (colony.id !== 0 || rand(world.rng) >= PAINT_CURIOSITY * (colony.brushTrust ?? 1))
-      return false;
-    const heading = headingFromScent(world, i, world.fields.attract.a, PAINT_NOTICED);
-    if (heading === null) return false;
-    world.ants.h[i] = heading;
-    world.ants.memQ[i] = 0;
-    return true;
-  }
-  function chooseDeparture(world, i, colony) {
-    const A = world.ants;
-    if (rand(world.rng) < EXPLORE_CHANCE * A.noise[i]) {
-      A.memQ[i] = 0;
-      A.h[i] = rand(world.rng) * 2 * Math.PI;
-      return;
-    }
-    if (curiousAboutPaint(world, i, colony)) return;
-    listenForNews(world, i, colony);
-    const x = A.x[i];
-    const y = A.y[i];
-    if (A.memQ[i] > 0 && lineClear(world.surface, x, y, A.memX[i], A.memY[i], BLOCK_SOLID)) {
-      A.h[i] = Math.atan2(A.memY[i] - y, A.memX[i] - x);
-      return;
-    }
-    A.h[i] = headingFromScent(world, i, colony.fields.food.a, DOOR_NO_TRAIL) ?? rand(world.rng) * 2 * Math.PI;
-    if (A.memQ[i] > 0) {
-      A.h[i] += angleDiff(Math.atan2(A.memY[i] - y, A.memX[i] - x), A.h[i]) * MEMORY_LEAN;
-    }
-  }
-
-  // src/ants/nestAnt.js
-  var NEST_SPEED = 1;
-  var LOADED_SPEED = 0.8;
-  var REST_TICKS = 70;
-  var NURSE_SHIFT = 140;
-  var NURSE_PERIOD = 10;
-  var NURSE_SAMPLES = 8;
-  var HUNGRY = 0.25;
-  var EAT_TO = 0.85;
-  var WANDER_PERIOD = 25;
-  var WANDER_STEP = 0.5;
-  var DIG_SHIFT = 200;
-  var FARM_SHIFT = 160;
-  var FARM_RATE = 0.012;
-  var SOLICIT_RADIUS = 2;
-  var SOLICIT_AMOUNT = 0.3;
-  var SOLICIT_MIN_DONOR = 0.55;
-  var SICK_LEAVE_LEVEL = 0.45;
-  var BROOD_MOVE_CHANCE = 0.08;
-  var WARM_ENOUGH_GAIN = 3;
-  var FARMER_SUBSTRATE_YIELD = 0.8;
-  function startWalk(world, i, nav, after) {
-    const A = world.ants;
-    A.nav[i] = nav;
-    A.after[i] = after;
-    A.state[i] = S_WALK;
-  }
-  function walkSpeed(world, i) {
-    const A = world.ants;
-    const colony = world.colonies[A.colony[i]];
-    return (A.load[i] > 0 || A.loadType[i] !== L_NONE ? LOADED_SPEED : NEST_SPEED) * world.params.antSpeed * colony.species.speed;
-  }
-  function walkOnMap(world, i, nest, map) {
-    const A = world.ants;
-    const w = nest.w;
-    const cx = A.x[i] | 0;
-    const cy = A.y[i] | 0;
-    const c = cy * w + cx;
-    const d = map[c];
-    if (d <= 0) return true;
-    let best = -1;
-    let bestD = d;
-    const start = i + world.tick & 3;
-    for (let k = 0; k < 4; k++) {
-      const dir = k + start & 3;
-      const nx = cx + DX4[dir];
-      const ny = cy + DY4[dir];
-      if (nx < 0 || ny < 0 || nx >= w || ny >= nest.h) continue;
-      const nd = map[ny * w + nx];
-      if (nd >= 0 && nd < bestD) {
-        bestD = nd;
-        best = dir;
-      }
-    }
-    if (best < 0) return true;
-    const offset = (i % 7 - 3) * 0.07;
-    const tx = cx + DX4[best] + 0.5 + offset;
-    const ty = cy + DY4[best] + 0.5 + offset;
-    const dx = tx - A.x[i];
-    const dy = ty - A.y[i];
-    const len = Math.sqrt(dx * dx + dy * dy) || 1;
-    const v = walkSpeed(world, i);
-    const step = v < len ? v : len;
-    A.x[i] += dx / len * step;
-    A.y[i] += dy / len * step;
-    A.h[i] = Math.atan2(dy, dx);
-    nest.traffic[c] += 1;
-    return false;
-  }
-  function wander(world, i, nest) {
-    const A = world.ants;
-    const r = world.rng;
-    const nx = A.x[i] + (rand(r) - 0.5) * 2 * WANDER_STEP;
-    const ny = A.y[i] + (rand(r) - 0.5) * 2 * WANDER_STEP;
-    const cx = nx | 0;
-    const cy = ny | 0;
-    if (nx < 0 || ny < 0 || cx >= nest.w || cy >= nest.h) return;
-    if (nest.soil[cy * nest.w + cx] === SOIL_AIR) {
-      A.h[i] = Math.atan2(ny - A.y[i], nx - A.x[i]);
-      placeAnt(A, i, nx, ny);
-    }
-  }
-  function nextJob(world, i) {
-    reconsiderTask(world, i);
-    startTask(world, i);
-  }
-  function rest(world, i, ticks = REST_TICKS) {
-    const A = world.ants;
-    A.state[i] = S_REST;
-    A.timer[i] = ticks;
-  }
-  function startTask(world, i) {
-    const A = world.ants;
-    const colony = world.colonies[A.colony[i]];
-    const nest = colony.nest;
-    if (A.infection[i] > SICK_LEAVE_LEVEL) {
-      startWalk(world, i, CH_ENTRANCE, S_ISOLATE);
-      return;
-    }
-    switch (A.task[i]) {
-      case T_NURSE:
-        startWalk(world, i, CH_NURSERY, S_NURSE);
-        A.timer[i] = NURSE_SHIFT;
-        return;
-      case T_DIG:
-        if (nest.marks.length) proposeSite(world, colony);
-        if (!world.cache.frontierOpen && !nest.dirty && !proposeSite(world, colony)) {
-          rest(world, i);
-          return;
-        }
-        if (nest.dirty) {
-          rest(world, i, 8);
-          return;
-        }
-        startWalk(world, i, NAV_FRONTIER, S_DIG);
-        A.timer[i] = DIG_SHIFT;
-        return;
-      case T_FORAGE:
-      case T_SCOUT:
-        if (surfaceWarmth(world.weather.temp) <= 0) {
-          rest(world, i);
-          return;
-        }
-        startWalk(world, i, CH_ENTRANCE, S_SEARCH);
-        return;
-      case T_GUARD:
-        startWalk(world, i, CH_ENTRANCE, colony.raid ? S_RAID : S_GUARD);
-        return;
-      case T_UNDERTAKE:
-        if (world.cache.corpseOpen) {
-          startWalk(world, i, NAV_CORPSE, S_SEEK_CORPSE);
-          return;
-        }
-        if (colony.waste >= 1) {
-          colony.waste -= 1;
-          A.loadType[i] = L_WASTE;
-          A.load[i] = 1;
-          startWalk(world, i, hasChamber(nest, CH_WASTE) ? CH_WASTE : CH_ENTRANCE, S_CARRY_WASTE);
-          return;
-        }
-        rest(world, i);
-        return;
-      case T_FARM:
-        startWalk(world, i, CH_FUNGUS, S_FARM);
-        A.timer[i] = FARM_SHIFT;
-        return;
-      default:
-        rest(world, i);
-    }
-  }
-  function eatFromStore(world, i) {
-    const A = world.ants;
-    const colony = world.colonies[A.colony[i]];
-    const want = EAT_TO - A.crop[i];
-    if (want <= 0) return true;
-    const stores = colony.stores;
-    const fromWet = Math.min(want, stores.wet);
-    stores.wet -= fromWet;
-    const fromDry = Math.min(want - fromWet, stores.dry);
-    stores.dry -= fromDry;
-    A.crop[i] += fromWet + fromDry;
-    return fromWet + fromDry > 0;
-  }
-  function solicit(world, i) {
-    const A = world.ants;
-    const colony = A.colony[i];
-    return anyNeighbour(world, i, SOLICIT_RADIUS, (j) => {
-      if (A.colony[j] !== colony || A.crop[j] < SOLICIT_MIN_DONOR) return false;
-      A.crop[j] -= SOLICIT_AMOUNT;
-      A.crop[i] += SOLICIT_AMOUNT;
-      if (world.stats) world.stats.trophallaxisToday++;
-      transmit(world, j, i);
-      return true;
-    });
-  }
-  function transmit(world, from, to) {
-    const A = world.ants;
-    if (A.infection[from] <= 0) return;
-    const rate = world.params.diseaseTransmission * A.infection[from];
-    if (rand(world.rng) < rate * 8) {
-      A.infection[to] = Math.min(1, A.infection[to] + Math.max(rate, 0.03));
-    }
-  }
-  function pickHungryLarva(world, chamberId) {
-    const b = world.brood;
-    for (let k = 0; k < NURSE_SAMPLES; k++) {
-      const i = Math.floor(rand(world.rng) * b.top);
-      if (isHungry(world, i) && !b.carried[i] && (chamberId === 0 || b.chamber[i] === chamberId))
-        return i;
-    }
-    return -1;
-  }
-  function maybeMoveBrood(world, i, nest) {
-    const b = world.brood;
-    const A = world.ants;
-    if (rand(world.rng) > BROOD_MOVE_CHANCE) return false;
-    const nursery = firstChamber(nest, CH_NURSERY);
-    if (!nursery) return false;
-    for (let k = 0; k < NURSE_SAMPLES; k++) {
-      const j = Math.floor(rand(world.rng) * b.top);
-      if (!b.alive[j] || b.carried[j]) continue;
-      const cell = (b.y[j] | 0) * nest.w + (b.x[j] | 0);
-      const here = nest.chambers.find((c) => c.id === b.chamber[j]);
-      const flooding = nest.water[cell] > 0.2 || nest.evacuateUntil > world.tick;
-      const misplaced = !here || here.type !== CH_NURSERY || here.state === "collapsed";
-      const colder = nest.temp[nursery.cells[0]] > nest.temp[cell] + WARM_ENOUGH_GAIN;
-      if (!misplaced && !flooding && !colder) continue;
-      b.carried[j] = 1;
-      A.target[i] = j;
-      A.loadType[i] = L_BROOD;
-      A.load[i] = 0;
-      startWalk(world, i, CH_NURSERY, S_CARRY_BROOD);
-      return true;
-    }
-    return false;
-  }
-  function stepNurse(world, i, nest) {
-    const A = world.ants;
-    const colony = world.colonies[A.colony[i]];
-    if (--A.timer[i] <= 0) {
-      nextJob(world, i);
-      return;
-    }
-    if ((world.tick + i) % WANDER_PERIOD === 0) wander(world, i, nest);
-    if ((world.tick + i) % NURSE_PERIOD !== 0) return;
-    if (maybeMoveBrood(world, i, nest)) return;
-    if (A.crop[i] < FEED_AMOUNT + 0.05) {
-      if (!eatFromStore(world, i) && cannibalise(world, colony, i) === 0 && !solicit(world, i))
-        return;
-    }
-    const larva = pickHungryLarva(world, 0);
-    if (larva >= 0 && A.crop[i] >= FEED_AMOUNT) {
-      A.crop[i] -= FEED_AMOUNT;
-      feedLarva(world, colony, larva, FEED_AMOUNT);
-      colony.stats.feedings++;
-    }
-  }
-  function adjacentPlanned(nest, x, y) {
-    const w = nest.w;
-    for (let k = 0; k < 4; k++) {
-      const nx = x + DX4[k];
-      const ny = y + DY4[k];
-      if (nx < 0 || ny < 0 || nx >= w || ny >= nest.h) continue;
-      const c = ny * w + nx;
-      if (nest.plan[c] > 0 && nest.soil[c] !== SOIL_AIR && nest.soil[c] !== SOIL_STONE) return c;
-    }
-    return -1;
-  }
-  function stepDig(world, i, nest) {
-    const A = world.ants;
-    const colony = world.colonies[A.colony[i]];
-    if (--A.timer[i] <= 0) {
-      nextJob(world, i);
-      return;
-    }
-    const c = adjacentPlanned(nest, A.x[i] | 0, A.y[i] | 0);
-    if (c < 0) {
-      if (world.cache.frontierOpen && !nest.dirty) {
-        const here = (A.y[i] | 0) * nest.w + (A.x[i] | 0);
-        if (world.cache.nav[NAV_FRONTIER][here] > 0) {
-          startWalk(world, i, NAV_FRONTIER, S_DIG);
-          return;
-        }
-      }
-      if (!nest.dirty) nextJob(world, i);
-      return;
-    }
-    A.h[i] = Math.atan2(Math.floor(c / nest.w) + 0.5 - A.y[i], c % nest.w + 0.5 - A.x[i]);
-    nest.work[c] += world.params.digRate * A.size[i] / SOIL_HARDNESS[nest.soil[c]];
-    if (nest.work[c] >= 1) {
-      onCellDug(world, colony, c);
-      colony.stats.cellsDug++;
-      A.loadType[i] = L_SOIL;
-      A.load[i] = 1;
-      startWalk(world, i, CH_ENTRANCE, S_CARRY_SOIL);
-    }
-  }
-  function unloadFood(world, i) {
-    const A = world.ants;
-    const colony = world.colonies[A.colony[i]];
-    const type = A.loadType[i];
-    if (type === L_SUBSTRATE) {
-      colony.fungus.substrate += A.load[i];
-      colony.substrateSeen = (colony.substrateSeen ?? 0) + A.load[i];
-    } else if (type === L_DRY) {
-      colony.stores.dry += A.load[i];
-    } else if (type === L_WET) {
-      colony.stores.wet += A.load[i];
-    }
-    A.load[i] = 0;
-    A.loadType[i] = L_NONE;
-  }
-  function stepFarm(world, i, nest) {
-    const A = world.ants;
-    const colony = world.colonies[A.colony[i]];
-    if (--A.timer[i] <= 0) {
-      nextJob(world, i);
-      return;
-    }
-    if ((world.tick + i) % WANDER_PERIOD === 0) wander(world, i, nest);
-    const f = colony.fungus;
-    const take = Math.min(FARM_RATE, f.biomass);
-    if (take > 0) {
-      f.biomass -= take;
-      f.harvested = (f.harvested ?? 0) + take;
-      const keep = take * FARMER_SUBSTRATE_YIELD;
-      colony.stores.wet += keep;
-      colony.ledger.spoiled += take - keep;
-    }
-  }
-  function arrive(world, i, nest) {
-    const A = world.ants;
-    const colony = world.colonies[A.colony[i]];
-    const after = A.after[i];
-    switch (after) {
-      case S_EAT:
-        if (!eatFromStore(world, i)) solicit(world, i);
-        nextJob(world, i);
-        return;
-      case S_NURSE:
-      case S_DIG:
-      case S_FARM:
-        A.state[i] = after;
-        return;
-      case S_UNLOAD:
-        unloadFood(world, i);
-        if (A.crop[i] < EAT_TO * 0.6) eatFromStore(world, i);
-        nextJob(world, i);
-        return;
-      case S_SEARCH:
-      case S_GUARD:
-      case S_RAID:
-      case S_ISOLATE:
-        exitNest(world, i, after);
-        return;
-      case S_CARRY_SOIL:
-        exitNest(world, i, S_DUMP_SOIL);
-        return;
-      case S_CARRY_WASTE:
-        if (hasChamber(nest, CH_WASTE)) {
-          A.loadType[i] = L_NONE;
-          A.load[i] = 0;
-          colony.stats.wasteMoved++;
-          nextJob(world, i);
-        } else {
-          exitNest(world, i, S_DUMP_SOIL);
-        }
-        return;
-      case S_SEEK_CORPSE:
-        pickCorpse(world, i, nest);
-        return;
-      case S_CARRY_CORPSE:
-        if (hasChamber(nest, CH_GRAVE)) {
-          A.loadType[i] = L_NONE;
-          colony.stats.buried++;
-          nextJob(world, i);
-        } else {
-          exitNest(world, i, S_DUMP_SOIL);
-        }
-        return;
-      case S_CARRY_BROOD:
-        dropBroodHere(world, i, nest);
-        nextJob(world, i);
-        return;
-      case S_DORMANT:
-        A.state[i] = S_DORMANT;
-        return;
-      default:
-        rest(world, i);
-    }
-  }
-  function pickCorpse(world, i, nest) {
-    const A = world.ants;
-    const cx = A.x[i] | 0;
-    const cy = A.y[i] | 0;
-    for (let k = 0; k < world.corpses.length; k++) {
-      const b = world.corpses[k];
-      if (b.layer === LAYER_NEST && Math.abs((b.x | 0) - cx) <= 1 && Math.abs((b.y | 0) - cy) <= 1) {
-        world.corpses.splice(k, 1);
-        nest.dirty = true;
-        A.loadType[i] = L_CORPSE;
-        A.load[i] = 1;
-        startWalk(world, i, hasChamber(nest, CH_GRAVE) ? CH_GRAVE : CH_ENTRANCE, S_CARRY_CORPSE);
-        return;
-      }
-    }
-    nest.dirty = true;
-    nextJob(world, i);
-  }
-  function dropBroodHere(world, i, nest) {
-    const A = world.ants;
-    const b = world.brood;
-    const j = A.target[i];
-    if (j >= 0 && b.alive[j] && b.carried[j]) {
-      const nursery = firstChamber(nest, CH_NURSERY);
-      const cell = nursery ? randomChamberCell(world, nest, nursery) : null;
-      if (cell !== null && nest.water[cell] <= 0.2) {
-        b.x[j] = cell % nest.w + 0.5;
-        b.y[j] = Math.floor(cell / nest.w) + 0.5;
-        b.chamber[j] = nursery.id;
-      } else {
-        b.x[j] = A.x[i];
-        b.y[j] = A.y[i];
-      }
-      b.carried[j] = 0;
-    }
-    A.loadType[i] = L_NONE;
-    A.load[i] = 0;
-  }
-  function stepNestAnt(world, i) {
-    const A = world.ants;
-    const colony = world.colonies[A.colony[i]];
-    const nest = colony.nest;
-    const state = A.state[i];
-    const hungry = A.crop[i] < HUNGRY;
-    if (hungry && (world.tick + i) % 16 === 0 && (state === S_REST || state === S_NURSE || state === S_DIG || state === S_FARM)) {
-      if (!solicit(world, i)) startWalk(world, i, CH_STORE, S_EAT);
-      return;
-    }
-    switch (state) {
-      case S_WALK: {
-        const map = world.cache.nav[A.nav[i]];
-        if (walkOnMap(world, i, nest, map)) arrive(world, i, nest);
-        return;
-      }
-      case S_REST:
-        if ((world.tick + i) % WANDER_PERIOD === 0) wander(world, i, nest);
-        if (--A.timer[i] <= 0) nextJob(world, i);
-        return;
-      case S_NURSE:
-        stepNurse(world, i, nest);
-        return;
-      case S_DIG:
-        stepDig(world, i, nest);
-        return;
-      case S_FARM:
-        stepFarm(world, i, nest);
-        return;
-      case S_DORMANT:
-        return;
-      default:
-        rest(world, i);
-    }
-  }
-  function enterNest(world, i, entrance) {
-    const A = world.ants;
-    const colony = world.colonies[A.colony[i]];
-    A.layer[i] = LAYER_NEST;
-    A.x[i] = entrance.nx % colony.nest.w + 0.5;
-    A.y[i] = Math.floor(entrance.nx / colony.nest.w) + 0.5;
-    A.steps[i] = 0;
-    A.wall[i] = 0;
-    if (world.tripLog && A.load[i] > 0) {
-      world.tripLog.push({ tick: world.tick, kind: "home", len: A.tripLen[i], id: A.target[i] });
-    }
-    if (A.load[i] > 0 && A.loadType[i] <= L_SUBSTRATE && A.loadType[i] >= L_DRY)
-      reportSite(world, i, colony);
-    A.tripLen[i] = 0;
-    const type = A.loadType[i];
-    if (type === L_DRY || type === L_WET) {
-      colony.dayDelivered = (colony.dayDelivered ?? 0) + A.load[i];
-      startWalk(world, i, CH_STORE, S_UNLOAD);
-    } else if (type === L_SUBSTRATE) {
-      startWalk(world, i, CH_FUNGUS, S_UNLOAD);
-    } else {
-      A.load[i] = 0;
-      A.loadType[i] = L_NONE;
-      if (A.crop[i] < HUNGRY) startWalk(world, i, CH_STORE, S_EAT);
-      else nextJob(world, i);
-    }
-  }
-  function exitNest(world, i, state) {
-    const A = world.ants;
-    const colony = world.colonies[A.colony[i]];
-    const here = A.x[i] | 0;
-    let best = colony.nest.entrances[0];
-    for (const e of colony.nest.entrances) {
-      if (e.open && Math.abs(e.nx % colony.nest.w - here) <= Math.abs(best.nx % colony.nest.w - here))
-        best = e;
-    }
-    A.layer[i] = LAYER_SURFACE;
-    A.x[i] = best.sx + (rand(world.rng) - 0.5);
-    A.y[i] = best.sy + (rand(world.rng) - 0.5);
-    A.homeX[i] = best.sx;
-    A.homeY[i] = best.sy;
-    A.steps[i] = 0;
-    A.tripLen[i] = 0;
-    A.wall[i] = 0;
-    A.state[i] = state;
-    A.timer[i] = 0;
-    logHistory(world, i, 32 + state);
-    if (state === S_SEARCH && A.task[i] !== T_SCOUT) chooseDeparture(world, i, colony);
-    else A.h[i] = rand(world.rng) * 2 * Math.PI;
-  }
-
   // src/surface/resources.js
   var SMELL_MARGIN = 7;
   function addResource(world, kind, x, y, amount, extra = {}) {
@@ -2926,7 +1982,7 @@
     if (!nest || !inMap(world, c.x, c.y)) return false;
     const spot = nearestCell(s, c.x, c.y, (i) => s.block[i] === 0, 12);
     if (!spot) return false;
-    const old = nest.entrances[0];
+    const old = nest.entrances.find((e) => e.open) ?? nest.entrances[0];
     const nx = Math.round(Math.max(4, Math.min(nest.w - 5, old.nx + (spot.x - old.sx) * 0.5)));
     if (nest.entrances.some((e) => e.nx === nx)) return false;
     const start = nest.chambers.find((ch) => ch.state === "ready");
@@ -2973,28 +2029,10 @@
     return true;
   }
   function triggerNuptial(world) {
-    const A = world.ants;
     const colony = world.colonies[0];
     colony.alateBoostUntil = world.tick + ALATE_BOOST_DAYS * TICKS_PER_DAY;
-    if (world.weather.temp < 12) return false;
-    let flew = 0;
-    for (let i = 0; i < A.top; i++) {
-      if (!A.alive[i] || A.colony[i] !== colony.id) continue;
-      if (A.caste[i] !== GYNE && A.caste[i] !== MALE) continue;
-      if (A.layer[i] === LAYER_NEST) exitNest(world, i, S_NUPTIAL);
-      else A.state[i] = S_NUPTIAL;
-      A.h[i] = rand(world.rng) * 2 * Math.PI;
-      A.timer[i] = 0;
-      flew++;
-    }
-    if (flew)
-      world.chronicleEvents.push({
-        type: "nuptialFlight",
-        colony: colony.id,
-        flew,
-        tick: world.tick
-      });
-    return flew > 0;
+    colony.flightCall = true;
+    return true;
   }
   function expedition(world, c) {
     if (!inMap(world, c.x, c.y)) return false;
@@ -3126,6 +2164,8 @@
   var CHAMBER_MARGIN = 3;
   var MAX_TUNNEL_LENGTH = 70;
   var WATER_TABLE_AVOID = 80;
+  var TRAFFIC_BONUS = 0.02;
+  var TRAFFIC_BONUS_MAX = 8;
   function chamberNeeds(world, colony) {
     const nest = colony.nest;
     const c = colony.counts;
@@ -3227,6 +2267,7 @@
     let score = -Math.abs(cy - ideal) * 0.9;
     score -= hardness / Math.max(1, cells) * 5;
     score -= run * 0.4;
+    score += Math.min(TRAFFIC_BONUS_MAX, nest.traffic[air] * TRAFFIC_BONUS);
     if (cy > WATER_TABLE_AVOID) score -= 30;
     if (type === CH_WASTE || type === CH_GRAVE) {
       const nursery = nest.chambers.find((c) => c.type === CH_NURSERY);
@@ -3424,6 +2465,273 @@
     nest.dirty = true;
   }
 
+  // src/ants/spawn.js
+  var MALE_LIFESPAN_DAYS = 18;
+  var GYNE_LIFESPAN_DAYS = 40;
+  var LIFE_VARIATION = 0.18;
+  var SOLDIER_SIZE = 1.45;
+  var MALE_SIZE = 0.8;
+  var QUEEN_SIZE = 1.9;
+  function lifespanOf(world, caste) {
+    const p = world.params;
+    const r = world.rng;
+    const noise = 1 + LIFE_VARIATION * gauss(r);
+    if (caste === QUEEN) return p.queenLifespan * TICKS_PER_YEAR * Math.max(0.3, noise);
+    if (caste === MALE) return MALE_LIFESPAN_DAYS * TICKS_PER_DAY * Math.max(0.3, noise);
+    if (caste === GYNE) return GYNE_LIFESPAN_DAYS * TICKS_PER_DAY * Math.max(0.3, noise);
+    return p.workerLifespan * TICKS_PER_DAY * Math.max(0.3, noise);
+  }
+  function spawnAdult(world, colony, caste, x, y, layer) {
+    const A = world.ants;
+    const i = allocAnt(A);
+    if (i < 0) return -1;
+    const r = world.rng;
+    const species = colony.species;
+    A.colony[i] = colony.id;
+    A.caste[i] = caste;
+    A.layer[i] = layer;
+    A.x[i] = x;
+    A.y[i] = y;
+    A.h[i] = rand(r) * 2 * Math.PI;
+    A.age[i] = 0;
+    A.life[i] = lifespanOf(world, caste);
+    A.noise[i] = Math.max(0.3, 1 + 0.35 * gauss(r));
+    A.task[i] = T_IDLE;
+    A.loadType[i] = L_NONE;
+    A.crop[i] = 0;
+    const main = colony.entrances[0];
+    A.homeX[i] = main.x;
+    A.homeY[i] = main.y;
+    const heritable = colony.genome ? colony.genome.bodySize : 1;
+    let size = species.size * heritable * (1 + 0.08 * gauss(r));
+    if (caste === SOLDIER) size *= SOLDIER_SIZE;
+    if (caste === MALE) size *= MALE_SIZE;
+    if (caste === QUEEN || caste === GYNE) size *= QUEEN_SIZE;
+    A.size[i] = size;
+    A.maxHealth[i] = species.health * (caste === SOLDIER ? 2 : caste === QUEEN ? 4 : 1);
+    A.health[i] = A.maxHealth[i];
+    if (layer === LAYER_NEST) {
+      A.state[i] = caste === QUEEN ? S_QUEEN : S_REST;
+      A.timer[i] = 1 + Math.floor(rand(r) * 40);
+    } else if (layer === LAYER_SURFACE) {
+      A.state[i] = S_RETURN;
+    }
+    initThresholds(world, i, colony);
+    return i;
+  }
+
+  // src/brood/brood.js
+  var STAGE_DAYS = [3, 5, 4];
+  var OPTIMAL_TEMP = 25;
+  var TEMP_WIDTH = 10;
+  var STALL_TEMP = 7;
+  var LARVA_STARVE_DAYS = 4;
+  var EGG_COST = 0.05;
+  var FEED_AMOUNT = 0.18;
+  var FLOOD_LETHAL = 160;
+  var FLOOD_DEPTH = 0.5;
+  var ALATE_MIN_ADULTS = 350;
+  var ALATE_RATE = 0.05;
+  var ALATE_BOOST = 3;
+  var GYNE_SHARE = 0.35;
+  var EMERGENCY_QUEEN_RATE = 0.2;
+  var QUEEN_SIGNAL_LOW = 0.15;
+  var CANNIBAL_RETURN = 0.6;
+  var EMERGE_CROP = 0.3;
+  var BROOD_SCENT_PERIOD = 32;
+  var BROOD_SCENT = 1.2;
+  var BROOD_INFECTION_GROWTH = 2e-4;
+  function createBroodPool(capacity = MAX_BROOD) {
+    const n = capacity;
+    const free = new Int32Array(n);
+    for (let i = 0; i < n; i++) free[i] = n - 1 - i;
+    return {
+      capacity: n,
+      free,
+      freeTop: n,
+      top: 0,
+      count: 0,
+      alive: new Uint8Array(n),
+      stage: new Uint8Array(n),
+      progress: new Float32Array(n),
+      fed: new Float64Array(n),
+      starving: new Float32Array(n),
+      flooded: new Float32Array(n),
+      infection: new Float32Array(n),
+      x: new Float32Array(n),
+      y: new Float32Array(n),
+      carried: new Uint8Array(n),
+      chamber: new Int16Array(n),
+      mother: new Int32Array(n)
+    };
+  }
+  function allocBrood(b) {
+    if (b.freeTop === 0) return -1;
+    const i = b.free[--b.freeTop];
+    b.alive[i] = 1;
+    b.count++;
+    if (i >= b.top) b.top = i + 1;
+    b.progress[i] = 0;
+    b.fed[i] = 0;
+    b.starving[i] = 0;
+    b.flooded[i] = 0;
+    b.infection[i] = 0;
+    b.carried[i] = 0;
+    return i;
+  }
+  function freeBrood(b, i) {
+    b.alive[i] = 0;
+    b.count--;
+    b.free[b.freeTop++] = i;
+    while (b.top > 0 && !b.alive[b.top - 1]) b.top--;
+  }
+  function layEgg(world, colony, queen, cell, chamberId) {
+    const A = world.ants;
+    const b = world.brood;
+    if (A.crop[queen] < EGG_COST) return -1;
+    const i = allocBrood(b);
+    if (i < 0) return -1;
+    const nest = colony.nest;
+    b.stage[i] = EGG;
+    b.x[i] = cell % nest.w + 0.2 + rand(world.rng) * 0.6;
+    b.y[i] = Math.floor(cell / nest.w) + 0.2 + rand(world.rng) * 0.6;
+    b.chamber[i] = chamberId;
+    A.crop[queen] -= EGG_COST;
+    colony.ledger.broodFed += EGG_COST;
+    colony.stats.eggsLaid++;
+    return i;
+  }
+  function developmentRate(temp) {
+    if (temp <= STALL_TEMP) return 0;
+    const d = (temp - OPTIMAL_TEMP) / TEMP_WIDTH;
+    return Math.exp(-0.5 * d * d);
+  }
+  function feedLarva(world, colony, i, amount) {
+    const b = world.brood;
+    b.fed[i] += amount;
+    b.starving[i] = 0;
+    colony.ledger.broodFed += amount;
+  }
+  function isHungry(world, i) {
+    const b = world.brood;
+    return b.alive[i] === 1 && b.stage[i] === LARVA && b.fed[i] < world.params.larvaFood * (b.progress[i] + 0.15);
+  }
+  function chooseCaste(world, colony) {
+    const p = world.params;
+    const r = world.rng;
+    const counts = colony.counts;
+    if (colony.queenSignal < QUEEN_SIGNAL_LOW && counts.queens === 0 && rand(r) < EMERGENCY_QUEEN_RATE)
+      return GYNE;
+    const season = seasonOf(world.tick);
+    const adults2 = counts.workers + counts.soldiers;
+    const food2 = colony.stores.dry + colony.stores.wet;
+    if ((season === SPRING || season === SUMMER) && adults2 > ALATE_MIN_ADULTS && food2 > adults2 * 0.8 && rand(r) < (colony.alateBoostUntil > world.tick ? ALATE_RATE * ALATE_BOOST : ALATE_RATE)) {
+      return rand(r) < GYNE_SHARE ? GYNE : MALE;
+    }
+    if (rand(r) < p.soldierFraction * (colony.genome ? colony.genome.soldierLean : 1) * colony.policy.soldierBias * (1 + Math.min(2, colony.alarm * 2)))
+      return SOLDIER;
+    return WORKER;
+  }
+  function emerge(world, colony, i) {
+    const b = world.brood;
+    const caste = chooseCaste(world, colony);
+    const a = spawnAdult(world, colony, caste, b.x[i], b.y[i], LAYER_NEST);
+    if (a >= 0) {
+      world.ants.crop[a] = EMERGE_CROP;
+      colony.ledger.recycled += EMERGE_CROP;
+      colony.stats.emerged++;
+      if (colony.stats.emerged === 1)
+        world.chronicleEvents.push({ type: "firstWorker", colony: colony.id, tick: world.tick });
+      if (caste === GYNE)
+        world.chronicleEvents.push({ type: "gyneEmerged", colony: colony.id, tick: world.tick });
+    }
+    freeBrood(b, i);
+  }
+  function dropCarriedBrood(world, antIndex) {
+    const A = world.ants;
+    const b = world.brood;
+    const k = A.target[antIndex];
+    if (k >= 0 && k < b.capacity && b.alive[k] && b.carried[k]) {
+      b.carried[k] = 0;
+      b.x[k] = A.x[antIndex];
+      b.y[k] = A.y[antIndex];
+    }
+    A.loadType[antIndex] = L_NONE;
+    A.load[antIndex] = 0;
+  }
+  function stepBrood(world) {
+    const b = world.brood;
+    if (!b.count) return;
+    const colony = world.colonies[0];
+    const nest = colony.nest;
+    if (!nest) return;
+    const p = world.params;
+    const STARVE_LIMIT = LARVA_STARVE_DAYS * TICKS_PER_DAY;
+    const speed = p.broodSpeed / TICKS_PER_DAY;
+    for (let i = 0; i < b.top; i++) {
+      if (!b.alive[i]) continue;
+      const cell = (b.y[i] | 0) * nest.w + (b.x[i] | 0);
+      if ((world.tick + i) % BROOD_SCENT_PERIOD === 0) {
+        deposit(nest.fields.brood, b.x[i], b.y[i], BROOD_SCENT);
+      }
+      if (b.infection[i] > 0) {
+        b.infection[i] += BROOD_INFECTION_GROWTH;
+        if (b.infection[i] >= 1) {
+          colony.stats.broodLost++;
+          freeBrood(b, i);
+          continue;
+        }
+      }
+      if (b.carried[i] === 0 && nest.water[cell] > FLOOD_DEPTH) {
+        b.flooded[i] += 1;
+        if (b.flooded[i] > FLOOD_LETHAL) {
+          colony.stats.broodLost++;
+          colony.deaths[D_DROWN]++;
+          freeBrood(b, i);
+          continue;
+        }
+      }
+      const stage = b.stage[i];
+      let rate = developmentRate(nest.temp[cell]) * speed;
+      if (stage === LARVA) {
+        if (b.fed[i] < p.larvaFood * b.progress[i]) {
+          rate = 0;
+          b.starving[i] += 1;
+          if (b.starving[i] > STARVE_LIMIT) {
+            colony.stats.broodLost++;
+            freeBrood(b, i);
+            continue;
+          }
+        }
+      }
+      b.progress[i] += rate / STAGE_DAYS[stage];
+      if (b.progress[i] >= 1) {
+        if (stage === PUPA) {
+          emerge(world, colony, i);
+        } else {
+          b.stage[i] = stage + 1;
+          b.progress[i] = 0;
+          if (stage === LARVA) b.fed[i] = 0;
+        }
+      }
+    }
+  }
+  function cannibalise(world, colony, antIndex) {
+    const b = world.brood;
+    const A = world.ants;
+    for (let tries = 0; tries < 6; tries++) {
+      const i = Math.floor(rand(world.rng) * b.top);
+      if (!b.alive[i] || b.carried[i] || b.stage[i] !== EGG) continue;
+      freeBrood(b, i);
+      const got = EGG_COST * CANNIBAL_RETURN;
+      A.crop[antIndex] += got;
+      colony.ledger.recycled += got;
+      colony.stats.broodEaten++;
+      return got;
+    }
+    return 0;
+  }
+
   // src/ants/death.js
   var CORPSE_LIMIT = 800;
   var DEATH_SCENT = 6;
@@ -3483,6 +2791,898 @@
     if (r && r.carriers > 0) r.carriers--;
   }
 
+  // src/ants/spatial.js
+  function buildSpatial(world) {
+    const { ants: A, surface, cache } = world;
+    const sw = (surface.w >> 1) + 1;
+    const sh = (surface.h >> 1) + 1;
+    if (!cache.spatialS) {
+      cache.spatialS = new Int32Array(sw * sh);
+      cache.spatialW = sw;
+      cache.spatialH = sh;
+      cache.spatialNext = new Int32Array(A.capacity);
+      const nest = world.colonies.find((c) => c.nest)?.nest;
+      cache.spatialNestW = nest ? (nest.w >> 1) + 1 : 1;
+      cache.spatialNestH = nest ? (nest.h >> 1) + 1 : 1;
+      cache.spatialN = new Int32Array(cache.spatialNestW * cache.spatialNestH);
+    }
+    const headS = cache.spatialS;
+    const headN = cache.spatialN;
+    const next = cache.spatialNext;
+    const nw = cache.spatialNestW;
+    headS.fill(-1);
+    headN.fill(-1);
+    for (let i = 0; i < A.top; i++) {
+      if (!A.alive[i]) continue;
+      const layer = A.layer[i];
+      if (layer === LAYER_SURFACE) {
+        const c = (A.y[i] / SPATIAL_CELL | 0) * sw + (A.x[i] / SPATIAL_CELL | 0);
+        next[i] = headS[c];
+        headS[c] = i;
+      } else if (layer === LAYER_NEST) {
+        const c = (A.y[i] / SPATIAL_CELL | 0) * nw + (A.x[i] / SPATIAL_CELL | 0);
+        next[i] = headN[c];
+        headN[c] = i;
+      }
+    }
+  }
+  function anyNeighbour(world, i, radius, fn) {
+    const { ants: A, cache } = world;
+    const surface = A.layer[i] === LAYER_SURFACE;
+    const head = surface ? cache.spatialS : cache.spatialN;
+    const gw = surface ? cache.spatialW : cache.spatialNestW;
+    const gh = surface ? cache.spatialH : cache.spatialNestH;
+    const next = cache.spatialNext;
+    const x = A.x[i];
+    const y = A.y[i];
+    const r2 = radius * radius;
+    const x0 = Math.max(0, (x - radius) / SPATIAL_CELL | 0);
+    const x1 = Math.min(gw - 1, (x + radius) / SPATIAL_CELL | 0);
+    const y0 = Math.max(0, (y - radius) / SPATIAL_CELL | 0);
+    const y1 = Math.min(gh - 1, (y + radius) / SPATIAL_CELL | 0);
+    for (let cy = y0; cy <= y1; cy++) {
+      for (let cx = x0; cx <= x1; cx++) {
+        for (let j = head[cy * gw + cx]; j !== -1; j = next[j]) {
+          if (j === i || !A.alive[j] || A.layer[j] !== A.layer[i]) continue;
+          const dx = A.x[j] - x;
+          const dy = A.y[j] - y;
+          if (dx * dx + dy * dy <= r2 && fn(j)) return true;
+        }
+      }
+    }
+    return false;
+  }
+  function forAntsNear(world, x, y, radius, fn) {
+    const { ants: A, cache } = world;
+    const head = cache.spatialS;
+    const gw = cache.spatialW;
+    const gh = cache.spatialH;
+    const next = cache.spatialNext;
+    const r2 = radius * radius;
+    const x0 = Math.max(0, (x - radius) / SPATIAL_CELL | 0);
+    const x1 = Math.min(gw - 1, (x + radius) / SPATIAL_CELL | 0);
+    const y0 = Math.max(0, (y - radius) / SPATIAL_CELL | 0);
+    const y1 = Math.min(gh - 1, (y + radius) / SPATIAL_CELL | 0);
+    for (let cy = y0; cy <= y1; cy++) {
+      for (let cx = x0; cx <= x1; cx++) {
+        for (let j = head[cy * gw + cx]; j !== -1; j = next[j]) {
+          if (!A.alive[j] || A.layer[j] !== LAYER_SURFACE) continue;
+          const dx = A.x[j] - x;
+          const dy = A.y[j] - y;
+          if (dx * dx + dy * dy <= r2) fn(j);
+        }
+      }
+    }
+  }
+
+  // src/ants/move.js
+  var TABLE_BITS = 12;
+  var TABLE_SIZE = 1 << TABLE_BITS;
+  var TABLE_MASK = TABLE_SIZE - 1;
+  var TABLE_SCALE = TABLE_SIZE / (2 * Math.PI);
+  var SIN = new Float32Array(TABLE_SIZE);
+  var COS = new Float32Array(TABLE_SIZE);
+  for (let i = 0; i < TABLE_SIZE; i++) {
+    SIN[i] = Math.sin(i / TABLE_SIZE * 2 * Math.PI);
+    COS[i] = Math.cos(i / TABLE_SIZE * 2 * Math.PI);
+  }
+  var sinOf = (h) => SIN[h * TABLE_SCALE & TABLE_MASK];
+  var cosOf = (h) => COS[h * TABLE_SCALE & TABLE_MASK];
+  function angleDiff(to, from) {
+    let d = (to - from) % (2 * Math.PI);
+    if (d > Math.PI) d -= 2 * Math.PI;
+    else if (d < -Math.PI) d += 2 * Math.PI;
+    return d;
+  }
+  function isBlocked(surface, x, y, mask) {
+    const cx = x | 0;
+    const cy = y | 0;
+    if (x < 0 || y < 0 || cx >= surface.w || cy >= surface.h) return true;
+    return (surface.block[cy * surface.w + cx] & mask) !== 0;
+  }
+  function lineClear(surface, x0, y0, x1, y1, mask = BLOCK_SOLID | BLOCK_WATER) {
+    const dx = x1 - x0;
+    const dy = y1 - y0;
+    const n = Math.ceil(Math.max(Math.abs(dx), Math.abs(dy)));
+    for (let k = 1; k <= n; k++) {
+      const t = k / n;
+      if (isBlocked(surface, x0 + dx * t, y0 + dy * t, mask)) return false;
+    }
+    return true;
+  }
+  var WALL_MEMORY = 24;
+  var WALL_TURN = 0.45;
+  var WALL_TRIES = 8;
+  var WALL_HUG = 0.1;
+  var WALL_SNIFF = 5;
+  var STEER_FRACTION = 0.45;
+  var BELOW_CELL_EDGE = 0.999;
+  function placeAnt(A, i, x, y) {
+    A.x[i] = x;
+    A.y[i] = y;
+    if ((A.x[i] | 0) !== (x | 0)) A.x[i] = (x | 0) + BELOW_CELL_EDGE;
+    if ((A.y[i] | 0) !== (y | 0)) A.y[i] = (y | 0) + BELOW_CELL_EDGE;
+  }
+  function chooseWallSide(world, i, h, guide) {
+    if (guide) {
+      const A = world.ants;
+      const w = world.surface.w;
+      const hh = world.surface.h;
+      const read = (sign) => {
+        const a = h + sign * Math.PI * 0.5;
+        const x = A.x[i] + cosOf(a) * WALL_SNIFF | 0;
+        const y = A.y[i] + sinOf(a) * WALL_SNIFF | 0;
+        return x >= 0 && y >= 0 && x < w && y < hh ? guide[y * w + x] : 0;
+      };
+      const left = read(-1);
+      const right = read(1);
+      if (left > right) return -1;
+      if (right > left) return 1;
+    }
+    return rand(world.rng) < 0.5 ? -1 : 1;
+  }
+  function stepForward(world, i, speed, mask = BLOCK_SOLID | BLOCK_WATER, guide = null) {
+    const A = world.ants;
+    const s = world.surface;
+    const h = A.h[i];
+    const nx = A.x[i] + cosOf(h) * speed;
+    const ny = A.y[i] + sinOf(h) * speed;
+    if (!isBlocked(s, nx, ny, mask)) {
+      placeAnt(A, i, nx, ny);
+      A.tripLen[i] += speed;
+      if (A.wall[i] > 0) {
+        A.wall[i]--;
+        A.h[i] = h - A.side[i] * WALL_HUG;
+      }
+      return true;
+    }
+    if (A.wall[i] === 0) {
+      A.side[i] = chooseWallSide(world, i, h, guide);
+      A.wallD[i] = Math.hypot(A.homeX[i] - A.x[i], A.homeY[i] - A.y[i]);
+    }
+    A.wall[i] = WALL_MEMORY;
+    const side = A.side[i];
+    for (let k = 1; k <= WALL_TRIES; k++) {
+      const nh = h + side * k * WALL_TURN;
+      const tx = A.x[i] + cosOf(nh) * speed;
+      const ty = A.y[i] + sinOf(nh) * speed;
+      if (!isBlocked(s, tx, ty, mask)) {
+        A.h[i] = nh;
+        placeAnt(A, i, tx, ty);
+        A.tripLen[i] += speed;
+        return true;
+      }
+    }
+    A.side[i] = -side;
+    A.h[i] = h + Math.PI;
+    return false;
+  }
+  function senseAlong(a, block, fw, fh, x, y, heading, dist) {
+    const c = cosOf(heading);
+    const s = sinOf(heading);
+    const sx = x + c * dist | 0;
+    const sy = y + s * dist | 0;
+    if (sx < 0 || sy < 0 || sx >= fw || sy >= fh) return 0;
+    if (block[sy * fw + sx] & BLOCK_SOLID) return 0;
+    const x1 = x + c * dist / 3 | 0;
+    const y1 = y + s * dist / 3 | 0;
+    if (block[y1 * fw + x1] & BLOCK_SOLID) return 0;
+    const x2 = x + c * dist * 2 / 3 | 0;
+    const y2 = y + s * dist * 2 / 3 | 0;
+    if (block[y2 * fw + x2] & BLOCK_SOLID) return 0;
+    return a[sy * fw + sx];
+  }
+  function steerByField(world, i, a, fw, fh, turnScale = 1) {
+    const A = world.ants;
+    const p = world.params;
+    const x = A.x[i];
+    const y = A.y[i];
+    const h = A.h[i];
+    const ang = p.senseAngle;
+    const dist = p.senseDist;
+    const k = p.senseK;
+    const block = world.surface.block;
+    const L = senseAlong(a, block, fw, fh, x, y, h - ang, dist);
+    const F = senseAlong(a, block, fw, fh, x, y, h, dist);
+    const R = senseAlong(a, block, fw, fh, x, y, h + ang, dist);
+    const best = L > F ? L > R ? L : R : F > R ? F : R;
+    if (best <= 0) return 0;
+    const wL = (k + L) * (k + L);
+    const wF = (k + F) * (k + F);
+    const wR = (k + R) * (k + R);
+    const t = rand(world.rng) * (wL + wF + wR);
+    const turn = ang * STEER_FRACTION * turnScale;
+    if (t < wL) A.h[i] = h - turn;
+    else if (t >= wL + wF) A.h[i] = h + turn;
+    return best;
+  }
+
+  // src/ants/recruitment.js
+  var REPORT_SLOTS = 16;
+  var REPORT_LIFETIME = 900;
+  var TRIP_OVERHEAD = 20;
+  var SWITCH_MARGIN = 1.15;
+  var HEED_CHANCE = 0.7;
+  var DOOR_RING = 8;
+  var DOOR_DIRECTIONS = 12;
+  var DOOR_WEIGHTS = new Float64Array(DOOR_DIRECTIONS);
+  var DOOR_NO_TRAIL = 0.05;
+  var EXPLORE_CHANCE = 0.06;
+  var MEMORY_LEAN = 0.3;
+  var PAINT_CURIOSITY = 0.3;
+  var PAINT_NOTICED = 0.5;
+  function reportSite(world, i, colony) {
+    const A = world.ants;
+    const value = A.loadQ[i] / (A.tripLen[i] + TRIP_OVERHEAD);
+    A.memV[i] = value;
+    colony.dayDirect = (colony.dayDirect ?? 0) + Math.hypot(A.memX[i] - A.homeX[i], A.memY[i] - A.homeY[i]);
+    colony.dayWalked += A.tripLen[i];
+    const entry = { x: A.memX[i], y: A.memY[i], q: A.memQ[i], v: value, t: world.tick };
+    if (colony.reports.length < REPORT_SLOTS) colony.reports.push(entry);
+    else colony.reports[colony.reportAt] = entry;
+    colony.reportAt = (colony.reportAt + 1) % REPORT_SLOTS;
+  }
+  function listenForNews(world, i, colony) {
+    const A = world.ants;
+    const reports = colony.reports;
+    if (!reports || !reports.length || rand(world.rng) >= HEED_CHANCE) return;
+    const r = reports[Math.floor(rand(world.rng) * reports.length)];
+    if (world.tick - r.t > REPORT_LIFETIME) return;
+    const own = A.memQ[i] > 0 ? A.memV[i] : 0;
+    if (r.v <= own * SWITCH_MARGIN) return;
+    A.memX[i] = r.x;
+    A.memY[i] = r.y;
+    A.memQ[i] = r.q;
+    A.memV[i] = r.v;
+    colony.stats.recruited = (colony.stats.recruited ?? 0) + 1;
+  }
+  function headingFromScent(world, i, field, minimum) {
+    const A = world.ants;
+    const s = world.surface;
+    const k = world.params.senseK;
+    let total = 0;
+    let scent = 0;
+    for (let d = 0; d < DOOR_DIRECTIONS; d++) {
+      const a = d / DOOR_DIRECTIONS * 2 * Math.PI;
+      const c = senseAlong(field, s.block, s.w, s.h, A.x[i], A.y[i], a, DOOR_RING);
+      scent += c;
+      DOOR_WEIGHTS[d] = (k + c) * (k + c);
+      total += DOOR_WEIGHTS[d];
+    }
+    if (scent < minimum) return null;
+    let t = rand(world.rng) * total;
+    let pick3 = 0;
+    for (; pick3 < DOOR_DIRECTIONS - 1; pick3++) {
+      t -= DOOR_WEIGHTS[pick3];
+      if (t <= 0) break;
+    }
+    return pick3 / DOOR_DIRECTIONS * 2 * Math.PI;
+  }
+  function curiousAboutPaint(world, i, colony) {
+    if (colony.id !== 0 || rand(world.rng) >= PAINT_CURIOSITY * (colony.brushTrust ?? 1))
+      return false;
+    const heading = headingFromScent(world, i, world.fields.attract.a, PAINT_NOTICED);
+    if (heading === null) return false;
+    world.ants.h[i] = heading;
+    world.ants.memQ[i] = 0;
+    return true;
+  }
+  function chooseDeparture(world, i, colony) {
+    const A = world.ants;
+    if (rand(world.rng) < EXPLORE_CHANCE * A.noise[i]) {
+      A.memQ[i] = 0;
+      A.h[i] = rand(world.rng) * 2 * Math.PI;
+      return;
+    }
+    if (curiousAboutPaint(world, i, colony)) return;
+    listenForNews(world, i, colony);
+    const x = A.x[i];
+    const y = A.y[i];
+    if (A.memQ[i] > 0 && lineClear(world.surface, x, y, A.memX[i], A.memY[i], BLOCK_SOLID)) {
+      A.h[i] = Math.atan2(A.memY[i] - y, A.memX[i] - x);
+      return;
+    }
+    A.h[i] = headingFromScent(world, i, colony.fields.food.a, DOOR_NO_TRAIL) ?? rand(world.rng) * 2 * Math.PI;
+    if (A.memQ[i] > 0) {
+      A.h[i] += angleDiff(Math.atan2(A.memY[i] - y, A.memX[i] - x), A.h[i]) * MEMORY_LEAN;
+    }
+  }
+
+  // src/ants/nestAnt.js
+  var NEST_SPEED = 1;
+  var LOADED_SPEED = 0.8;
+  var REST_TICKS = 70;
+  var NURSE_SHIFT = 140;
+  var NURSE_PERIOD = 10;
+  var NURSE_SAMPLES = 8;
+  var HUNGRY = 0.25;
+  var EAT_TO = 0.85;
+  var WANDER_PERIOD = 25;
+  var WANDER_STEP = 0.5;
+  var DIG_SHIFT = 200;
+  var FARM_SHIFT = 160;
+  var FARM_RATE = 0.012;
+  var SOLICIT_RADIUS = 2;
+  var SOLICIT_AMOUNT = 0.3;
+  var SOLICIT_MIN_DONOR = 0.55;
+  var SICK_LEAVE_LEVEL = 0.45;
+  var BROOD_MOVE_CHANCE = 0.08;
+  var WARM_ENOUGH_GAIN = 3;
+  var FARMER_SUBSTRATE_YIELD = 0.8;
+  var BROOD_CONTACT_RISK = 8;
+  var BROOD_INFECTION_DOSE = 0.1;
+  var HEAL_RATE = 6e-4;
+  var HEAL_MIN_CROP = 0.3;
+  var ALARM_WAKES = 0.5;
+  var ALARM_FELT = 0.02;
+  var NEST_ALARM_REST_TICKS = 4;
+  function startWalk(world, i, nav, after) {
+    const A = world.ants;
+    A.nav[i] = nav;
+    A.after[i] = after;
+    A.state[i] = S_WALK;
+  }
+  function walkSpeed(world, i) {
+    const A = world.ants;
+    const colony = world.colonies[A.colony[i]];
+    return (A.load[i] > 0 || A.loadType[i] !== L_NONE ? LOADED_SPEED : NEST_SPEED) * world.params.antSpeed * colony.species.speed;
+  }
+  function walkOnMap(world, i, nest, map) {
+    const A = world.ants;
+    const w = nest.w;
+    const cx = A.x[i] | 0;
+    const cy = A.y[i] | 0;
+    const c = cy * w + cx;
+    const d = map[c];
+    if (d <= 0) return true;
+    let best = -1;
+    let bestD = d;
+    const start = i + world.tick & 3;
+    for (let k = 0; k < 4; k++) {
+      const dir = k + start & 3;
+      const nx = cx + DX4[dir];
+      const ny = cy + DY4[dir];
+      if (nx < 0 || ny < 0 || nx >= w || ny >= nest.h) continue;
+      const nd = map[ny * w + nx];
+      if (nd >= 0 && nd < bestD) {
+        bestD = nd;
+        best = dir;
+      }
+    }
+    if (best < 0) return true;
+    const offset = (i % 7 - 3) * 0.07;
+    const tx = cx + DX4[best] + 0.5 + offset;
+    const ty = cy + DY4[best] + 0.5 + offset;
+    const dx = tx - A.x[i];
+    const dy = ty - A.y[i];
+    const len = Math.sqrt(dx * dx + dy * dy) || 1;
+    const v = walkSpeed(world, i);
+    const step = v < len ? v : len;
+    A.x[i] += dx / len * step;
+    A.y[i] += dy / len * step;
+    A.h[i] = Math.atan2(dy, dx);
+    nest.traffic[c] += 1;
+    return false;
+  }
+  function wander(world, i, nest) {
+    const A = world.ants;
+    const r = world.rng;
+    const nx = A.x[i] + (rand(r) - 0.5) * 2 * WANDER_STEP;
+    const ny = A.y[i] + (rand(r) - 0.5) * 2 * WANDER_STEP;
+    const cx = nx | 0;
+    const cy = ny | 0;
+    if (nx < 0 || ny < 0 || cx >= nest.w || cy >= nest.h) return;
+    if (nest.soil[cy * nest.w + cx] === SOIL_AIR) {
+      A.h[i] = Math.atan2(ny - A.y[i], nx - A.x[i]);
+      placeAnt(A, i, nx, ny);
+    }
+  }
+  function climbOrWander(world, i, nest, scent) {
+    const A = world.ants;
+    const w = nest.w;
+    const cx = A.x[i] | 0;
+    const cy = A.y[i] | 0;
+    let best = scent[cy * w + cx];
+    let bx = -1;
+    let by = -1;
+    for (let k = 0; k < 4; k++) {
+      const nx = cx + DX4[k];
+      const ny = cy + DY4[k];
+      if (nx < 0 || ny < 0 || nx >= w || ny >= nest.h) continue;
+      const n = ny * w + nx;
+      if (nest.soil[n] === SOIL_AIR && scent[n] > best) {
+        best = scent[n];
+        bx = nx;
+        by = ny;
+      }
+    }
+    if (bx < 0) {
+      wander(world, i, nest);
+      return;
+    }
+    placeAnt(A, i, bx + 0.5, by + 0.5);
+    A.h[i] = Math.atan2(by - cy, bx - cx);
+  }
+  function nextJob(world, i) {
+    reconsiderTask(world, i);
+    startTask(world, i);
+  }
+  function rest(world, i, ticks = REST_TICKS) {
+    const A = world.ants;
+    A.state[i] = S_REST;
+    A.timer[i] = ticks;
+  }
+  function startTask(world, i) {
+    const A = world.ants;
+    const colony = world.colonies[A.colony[i]];
+    const nest = colony.nest;
+    if (A.infection[i] > SICK_LEAVE_LEVEL) {
+      startWalk(world, i, CH_ENTRANCE, S_ISOLATE);
+      return;
+    }
+    switch (A.task[i]) {
+      case T_NURSE:
+        startWalk(world, i, CH_NURSERY, S_NURSE);
+        A.timer[i] = NURSE_SHIFT;
+        return;
+      case T_DIG:
+        if (nest.marks.length) proposeSite(world, colony);
+        if (!world.cache.frontierOpen && !nest.dirty && !proposeSite(world, colony)) {
+          rest(world, i);
+          return;
+        }
+        if (nest.dirty) {
+          rest(world, i, 8);
+          return;
+        }
+        startWalk(world, i, NAV_FRONTIER, S_DIG);
+        A.timer[i] = DIG_SHIFT;
+        return;
+      case T_FORAGE:
+      case T_SCOUT:
+        if (surfaceWarmth(world.weather.temp) <= 0) {
+          rest(world, i);
+          return;
+        }
+        startWalk(world, i, CH_ENTRANCE, S_SEARCH);
+        return;
+      case T_GUARD:
+        if (colony.raid && colony.raid.slots > 0) {
+          colony.raid.slots--;
+          startWalk(world, i, CH_ENTRANCE, S_RAID);
+        } else {
+          startWalk(world, i, CH_ENTRANCE, S_GUARD);
+        }
+        return;
+      case T_UNDERTAKE:
+        if (world.cache.corpseOpen) {
+          startWalk(world, i, NAV_CORPSE, S_SEEK_CORPSE);
+          return;
+        }
+        if (colony.surfaceDead > 0) {
+          startWalk(world, i, CH_ENTRANCE, S_SEEK_CORPSE_OUTSIDE);
+          return;
+        }
+        if (colony.waste >= 1) {
+          colony.waste -= 1;
+          A.loadType[i] = L_WASTE;
+          A.load[i] = 1;
+          startWalk(world, i, hasChamber(nest, CH_WASTE) ? CH_WASTE : CH_ENTRANCE, S_CARRY_WASTE);
+          return;
+        }
+        rest(world, i);
+        return;
+      case T_FARM:
+        startWalk(world, i, CH_FUNGUS, S_FARM);
+        A.timer[i] = FARM_SHIFT;
+        return;
+      default:
+        rest(world, i);
+    }
+  }
+  function eatFromStore(world, i) {
+    const A = world.ants;
+    const colony = world.colonies[A.colony[i]];
+    const want = EAT_TO - A.crop[i];
+    if (want <= 0) return true;
+    const stores = colony.stores;
+    const fromWet = Math.min(want, stores.wet);
+    stores.wet -= fromWet;
+    const fromDry = Math.min(want - fromWet, stores.dry);
+    stores.dry -= fromDry;
+    A.crop[i] += fromWet + fromDry;
+    return fromWet + fromDry > 0;
+  }
+  function solicit(world, i) {
+    const A = world.ants;
+    const colony = A.colony[i];
+    return anyNeighbour(world, i, SOLICIT_RADIUS, (j) => {
+      if (A.colony[j] !== colony || A.crop[j] < SOLICIT_MIN_DONOR) return false;
+      A.contactTick[i] = world.tick;
+      A.contactTick[j] = world.tick;
+      A.crop[j] -= SOLICIT_AMOUNT;
+      A.crop[i] += SOLICIT_AMOUNT;
+      if (world.stats) world.stats.trophallaxisToday++;
+      transmit(world, j, i);
+      return true;
+    });
+  }
+  function transmit(world, from, to) {
+    const A = world.ants;
+    if (A.infection[from] <= 0) return;
+    const genome = world.colonies[A.colony[to]].genome;
+    const resist = genome ? genome.resistance : 1;
+    const rate = world.params.diseaseTransmission * A.infection[from] / resist;
+    if (rand(world.rng) < rate * 8) {
+      A.infection[to] = Math.min(1, A.infection[to] + Math.max(rate, 0.03));
+    }
+  }
+  function pickHungryLarva(world, chamberId) {
+    const b = world.brood;
+    for (let k = 0; k < NURSE_SAMPLES; k++) {
+      const i = Math.floor(rand(world.rng) * b.top);
+      if (isHungry(world, i) && !b.carried[i] && (chamberId === 0 || b.chamber[i] === chamberId))
+        return i;
+    }
+    return -1;
+  }
+  function maybeMoveBrood(world, i, nest) {
+    const b = world.brood;
+    const A = world.ants;
+    if (rand(world.rng) > BROOD_MOVE_CHANCE) return false;
+    const nursery = firstChamber(nest, CH_NURSERY);
+    if (!nursery) return false;
+    for (let k = 0; k < NURSE_SAMPLES; k++) {
+      const j = Math.floor(rand(world.rng) * b.top);
+      if (!b.alive[j] || b.carried[j]) continue;
+      const cell = (b.y[j] | 0) * nest.w + (b.x[j] | 0);
+      const here = nest.chambers.find((c) => c.id === b.chamber[j]);
+      const flooding = nest.water[cell] > 0.2 || nest.evacuateUntil > world.tick;
+      const misplaced = !here || here.type !== CH_NURSERY || here.state === "collapsed";
+      const colder = nest.temp[nursery.cells[0]] > nest.temp[cell] + WARM_ENOUGH_GAIN;
+      if (!misplaced && !flooding && !colder) continue;
+      b.carried[j] = 1;
+      A.target[i] = j;
+      A.loadType[i] = L_BROOD;
+      A.load[i] = 0;
+      startWalk(world, i, CH_NURSERY, S_CARRY_BROOD);
+      return true;
+    }
+    return false;
+  }
+  function stepNurse(world, i, nest) {
+    const A = world.ants;
+    const colony = world.colonies[A.colony[i]];
+    if (--A.timer[i] <= 0) {
+      nextJob(world, i);
+      return;
+    }
+    if ((world.tick + i) % WANDER_PERIOD === 0) climbOrWander(world, i, nest, nest.fields.brood.a);
+    if ((world.tick + i) % NURSE_PERIOD !== 0) return;
+    if (maybeMoveBrood(world, i, nest)) return;
+    if (A.crop[i] < FEED_AMOUNT + 0.05) {
+      if (!eatFromStore(world, i) && cannibalise(world, colony, i) === 0 && !solicit(world, i))
+        return;
+    }
+    const larva = pickHungryLarva(world, 0);
+    if (larva >= 0 && A.crop[i] >= FEED_AMOUNT) {
+      A.crop[i] -= FEED_AMOUNT;
+      feedLarva(world, colony, larva, FEED_AMOUNT);
+      tendBroodHygiene(world, i, larva);
+      colony.stats.feedings++;
+    }
+  }
+  function tendBroodHygiene(world, i, larva) {
+    const A = world.ants;
+    const b = world.brood;
+    const p = world.params;
+    if (A.infection[i] > 0) {
+      if (rand(world.rng) < p.diseaseTransmission * BROOD_CONTACT_RISK) {
+        b.infection[larva] = Math.min(1, b.infection[larva] + BROOD_INFECTION_DOSE);
+      }
+    } else if (b.infection[larva] > 0) {
+      b.infection[larva] = Math.max(0, b.infection[larva] - p.groomEffect);
+    }
+  }
+  function adjacentPlanned(nest, x, y) {
+    const w = nest.w;
+    for (let k = 0; k < 4; k++) {
+      const nx = x + DX4[k];
+      const ny = y + DY4[k];
+      if (nx < 0 || ny < 0 || nx >= w || ny >= nest.h) continue;
+      const c = ny * w + nx;
+      if (nest.plan[c] > 0 && nest.soil[c] !== SOIL_AIR && nest.soil[c] !== SOIL_STONE) return c;
+    }
+    return -1;
+  }
+  function stepDig(world, i, nest) {
+    const A = world.ants;
+    const colony = world.colonies[A.colony[i]];
+    if (--A.timer[i] <= 0) {
+      nextJob(world, i);
+      return;
+    }
+    const c = adjacentPlanned(nest, A.x[i] | 0, A.y[i] | 0);
+    if (c < 0) {
+      if (world.cache.frontierOpen && !nest.dirty) {
+        const here = (A.y[i] | 0) * nest.w + (A.x[i] | 0);
+        if (world.cache.nav[NAV_FRONTIER][here] > 0) {
+          startWalk(world, i, NAV_FRONTIER, S_DIG);
+          return;
+        }
+      }
+      if (!nest.dirty) nextJob(world, i);
+      return;
+    }
+    A.h[i] = Math.atan2(Math.floor(c / nest.w) + 0.5 - A.y[i], c % nest.w + 0.5 - A.x[i]);
+    nest.work[c] += world.params.digRate * A.size[i] / SOIL_HARDNESS[nest.soil[c]];
+    if (nest.work[c] >= 1) {
+      onCellDug(world, colony, c);
+      colony.stats.cellsDug++;
+      A.loadType[i] = L_SOIL;
+      A.load[i] = 1;
+      startWalk(world, i, CH_ENTRANCE, S_CARRY_SOIL);
+    }
+  }
+  function unloadFood(world, i) {
+    const A = world.ants;
+    const colony = world.colonies[A.colony[i]];
+    const type = A.loadType[i];
+    if (type === L_SUBSTRATE) {
+      colony.fungus.substrate += A.load[i];
+      colony.substrateSeen = (colony.substrateSeen ?? 0) + A.load[i];
+    } else if (type === L_DRY) {
+      colony.stores.dry += A.load[i];
+    } else if (type === L_WET) {
+      colony.stores.wet += A.load[i];
+    }
+    A.load[i] = 0;
+    A.loadType[i] = L_NONE;
+  }
+  function stepFarm(world, i, nest) {
+    const A = world.ants;
+    const colony = world.colonies[A.colony[i]];
+    if (--A.timer[i] <= 0) {
+      nextJob(world, i);
+      return;
+    }
+    if ((world.tick + i) % WANDER_PERIOD === 0) wander(world, i, nest);
+    const f = colony.fungus;
+    const take = Math.min(FARM_RATE, f.biomass);
+    if (take > 0) {
+      f.biomass -= take;
+      f.harvested = (f.harvested ?? 0) + take;
+      const keep = take * FARMER_SUBSTRATE_YIELD;
+      colony.stores.wet += keep;
+      colony.ledger.spoiled += take - keep;
+    }
+  }
+  function arrive(world, i, nest) {
+    const A = world.ants;
+    const colony = world.colonies[A.colony[i]];
+    const after = A.after[i];
+    switch (after) {
+      case S_EAT:
+        if (!eatFromStore(world, i)) solicit(world, i);
+        nextJob(world, i);
+        return;
+      case S_NURSE:
+      case S_DIG:
+      case S_FARM:
+        A.state[i] = after;
+        return;
+      case S_UNLOAD:
+        unloadFood(world, i);
+        if (A.crop[i] < EAT_TO * 0.6) eatFromStore(world, i);
+        nextJob(world, i);
+        return;
+      case S_SEARCH:
+      case S_GUARD:
+      case S_RAID:
+      case S_ISOLATE:
+      case S_NUPTIAL:
+      case S_SEEK_CORPSE_OUTSIDE:
+        exitNest(world, i, after);
+        return;
+      case S_CARRY_SOIL:
+        exitNest(world, i, S_DUMP_SOIL);
+        return;
+      case S_CARRY_WASTE:
+        if (hasChamber(nest, CH_WASTE)) {
+          A.loadType[i] = L_NONE;
+          A.load[i] = 0;
+          colony.stats.wasteMoved++;
+          nextJob(world, i);
+        } else {
+          exitNest(world, i, S_DUMP_SOIL);
+        }
+        return;
+      case S_SEEK_CORPSE:
+        pickCorpse(world, i, nest);
+        return;
+      case S_CARRY_CORPSE:
+        if (hasChamber(nest, CH_GRAVE)) {
+          A.loadType[i] = L_NONE;
+          colony.stats.buried++;
+          nextJob(world, i);
+        } else {
+          exitNest(world, i, S_DUMP_SOIL);
+        }
+        return;
+      case S_CARRY_BROOD:
+        dropBroodHere(world, i, nest);
+        nextJob(world, i);
+        return;
+      case S_DORMANT:
+        A.state[i] = S_DORMANT;
+        return;
+      default:
+        rest(world, i);
+    }
+  }
+  function pickCorpse(world, i, nest) {
+    const A = world.ants;
+    const cx = A.x[i] | 0;
+    const cy = A.y[i] | 0;
+    for (let k = 0; k < world.corpses.length; k++) {
+      const b = world.corpses[k];
+      if (b.layer === LAYER_NEST && Math.abs((b.x | 0) - cx) <= 1 && Math.abs((b.y | 0) - cy) <= 1) {
+        world.corpses.splice(k, 1);
+        nest.dirty = true;
+        A.loadType[i] = L_CORPSE;
+        A.load[i] = 1;
+        startWalk(world, i, hasChamber(nest, CH_GRAVE) ? CH_GRAVE : CH_ENTRANCE, S_CARRY_CORPSE);
+        return;
+      }
+    }
+    nest.dirty = true;
+    nextJob(world, i);
+  }
+  function broodDestination(world, nest) {
+    if (!(nest.evacuateUntil > world.tick) && !nest.floodActive)
+      return firstChamber(nest, CH_NURSERY);
+    let best = null;
+    for (const c of nest.chambers) {
+      if (c.state !== "ready" || c.type === CH_TUNNEL || !c.dug) continue;
+      if (!best || c.cy < best.cy) best = c;
+    }
+    return best;
+  }
+  function dropBroodHere(world, i, nest) {
+    const A = world.ants;
+    const b = world.brood;
+    const j = A.target[i];
+    if (j >= 0 && b.alive[j] && b.carried[j]) {
+      const nursery = broodDestination(world, nest);
+      const cell = nursery ? randomChamberCell(world, nest, nursery) : null;
+      if (cell !== null && nest.water[cell] <= 0.2) {
+        b.x[j] = cell % nest.w + 0.5;
+        b.y[j] = Math.floor(cell / nest.w) + 0.5;
+        b.chamber[j] = nursery.id;
+      } else {
+        b.x[j] = A.x[i];
+        b.y[j] = A.y[i];
+      }
+      b.carried[j] = 0;
+    }
+    A.loadType[i] = L_NONE;
+    A.load[i] = 0;
+  }
+  function stepNestAnt(world, i) {
+    const A = world.ants;
+    const colony = world.colonies[A.colony[i]];
+    const nest = colony.nest;
+    const state = A.state[i];
+    const hungry = A.crop[i] < HUNGRY;
+    if (hungry && (world.tick + i) % 16 === 0 && (state === S_REST || state === S_NURSE || state === S_DIG || state === S_FARM)) {
+      if (!solicit(world, i)) startWalk(world, i, CH_STORE, S_EAT);
+      return;
+    }
+    switch (state) {
+      case S_WALK: {
+        const map = world.cache.nav[A.nav[i]];
+        if (walkOnMap(world, i, nest, map)) arrive(world, i, nest);
+        return;
+      }
+      case S_REST:
+        if (A.health[i] < A.maxHealth[i] && A.crop[i] > HEAL_MIN_CROP) {
+          A.health[i] = Math.min(A.maxHealth[i], A.health[i] + HEAL_RATE);
+        }
+        if ((world.tick + i) % WANDER_PERIOD === 0) {
+          wander(world, i, nest);
+          if (nest.fields.alarm.a[(A.y[i] | 0) * nest.w + (A.x[i] | 0)] > ALARM_WAKES) {
+            A.timer[i] = Math.min(A.timer[i], NEST_ALARM_REST_TICKS);
+            colony.alarm = Math.min(1, colony.alarm + ALARM_FELT);
+          }
+        }
+        if (--A.timer[i] <= 0) nextJob(world, i);
+        return;
+      case S_NURSE:
+        stepNurse(world, i, nest);
+        return;
+      case S_DIG:
+        stepDig(world, i, nest);
+        return;
+      case S_FARM:
+        stepFarm(world, i, nest);
+        return;
+      case S_DORMANT:
+        return;
+      default:
+        rest(world, i);
+    }
+  }
+  function enterNest(world, i, entrance) {
+    const A = world.ants;
+    const colony = world.colonies[A.colony[i]];
+    A.layer[i] = LAYER_NEST;
+    A.x[i] = entrance.nx % colony.nest.w + 0.5;
+    A.y[i] = Math.floor(entrance.nx / colony.nest.w) + 0.5;
+    A.steps[i] = 0;
+    A.wall[i] = 0;
+    if (world.tripLog && A.load[i] > 0) {
+      world.tripLog.push({ tick: world.tick, kind: "home", len: A.tripLen[i], id: A.target[i] });
+    }
+    if (A.load[i] > 0 && A.loadType[i] <= L_SUBSTRATE && A.loadType[i] >= L_DRY)
+      reportSite(world, i, colony);
+    A.tripLen[i] = 0;
+    const type = A.loadType[i];
+    if (type === L_DRY || type === L_WET) {
+      colony.dayDelivered = (colony.dayDelivered ?? 0) + A.load[i];
+      startWalk(world, i, CH_STORE, S_UNLOAD);
+    } else if (type === L_SUBSTRATE) {
+      startWalk(world, i, CH_FUNGUS, S_UNLOAD);
+    } else {
+      A.load[i] = 0;
+      A.loadType[i] = L_NONE;
+      if (A.crop[i] < HUNGRY) startWalk(world, i, CH_STORE, S_EAT);
+      else nextJob(world, i);
+    }
+  }
+  function exitNest(world, i, state) {
+    const A = world.ants;
+    const colony = world.colonies[A.colony[i]];
+    const here = A.x[i] | 0;
+    let best = colony.nest.entrances[0];
+    for (const e of colony.nest.entrances) {
+      if (e.open && Math.abs(e.nx % colony.nest.w - here) <= Math.abs(best.nx % colony.nest.w - here))
+        best = e;
+    }
+    A.layer[i] = LAYER_SURFACE;
+    A.x[i] = best.sx + (rand(world.rng) - 0.5);
+    A.y[i] = best.sy + (rand(world.rng) - 0.5);
+    A.homeX[i] = best.sx;
+    A.homeY[i] = best.sy;
+    A.steps[i] = 0;
+    A.tripLen[i] = 0;
+    A.wall[i] = 0;
+    A.state[i] = state;
+    A.timer[i] = 0;
+    logHistory(world, i, 32 + state);
+    if (state === S_SEARCH && A.task[i] !== T_SCOUT) chooseDeparture(world, i, colony);
+    else A.h[i] = rand(world.rng) * 2 * Math.PI;
+  }
+
   // src/colony/genetics.js
   var FOUNDER_SPREAD = 0.2;
   var DRIFT = 0.06;
@@ -3536,9 +3736,16 @@
   var ADOPT_CHANCE = 0.15;
   var POLITICS_PERIOD = TICKS_PER_DAY;
   var SCENT_PERIOD = 8;
+  var QUEEN_FLEES_WATER = 0.25;
+  var FLIGHT_CHECK_TICK = 300;
+  var FLIGHT_MIN_TEMP = 15;
+  var FLIGHT_MAX_RAIN = 0.1;
+  var FLIGHT_MAX_WIND = 0.5;
+  var FLIGHT_DAMP_GROUND = 0.8;
+  var FLIGHT_SEASON = [0.12, 0.3, 0.05, 0];
   var QUEEN_SCENT = 4;
-  var SIGNAL_RISE = 0.05;
-  var SIGNAL_DECAY = 0.985;
+  var QUEEN_SCENT_FULL = 15;
+  var SIGNAL_RESPONSE = 0.1;
   function layingRate(world, colony, i) {
     const A = world.ants;
     const p = world.params;
@@ -3572,6 +3779,17 @@
       A.crop[i] += wet + dry;
     }
     const cell = (A.y[i] | 0) * nest.w + (A.x[i] | 0);
+    const nav = world.cache.nav;
+    if (nav) {
+      if (nest.water[cell] > QUEEN_FLEES_WATER) {
+        walkOnMap(world, i, nest, nav[CH_ENTRANCE]);
+        return;
+      }
+      if (!nest.floodActive && nav[CH_QUEEN][cell] > 0) {
+        walkOnMap(world, i, nest, nav[CH_QUEEN]);
+        return;
+      }
+    }
     if (nest.temp[cell] >= MIN_LAY_TEMP) {
       A.timer[i] += layingRate(world, colony, i) * 1e3;
       if (A.timer[i] >= 1e3) {
@@ -3597,8 +3815,8 @@
       deposit(nest.fields.queen, A.x[i], A.y[i], QUEEN_SCENT);
   }
   function updateQueenSignal(colony) {
-    if (colony.counts.queens > 0) colony.queenSignal = Math.min(1, colony.queenSignal + SIGNAL_RISE);
-    else colony.queenSignal *= SIGNAL_DECAY;
+    const felt = Math.min(1, totalOf(colony.nest.fields.queen) / QUEEN_SCENT_FULL);
+    colony.queenSignal += (felt - colony.queenSignal) * SIGNAL_RESPONSE;
   }
   function queenPolitics(world, colony) {
     if (world.tick % POLITICS_PERIOD !== 0 || !colony.nest) return;
@@ -3631,6 +3849,34 @@
       killAnt(world, weakest, D_COMBAT);
     }
   }
+  function considerFlight(world, colony) {
+    if (world.tick % TICKS_PER_DAY !== FLIGHT_CHECK_TICK || !colony.nest) return;
+    const w = world.weather;
+    const season = seasonOf(world.tick);
+    const fairWeather = w.meanTemp >= FLIGHT_MIN_TEMP && w.rain < FLIGHT_MAX_RAIN && Math.hypot(w.windX, w.windY) < FLIGHT_MAX_WIND;
+    if (!fairWeather || FLIGHT_SEASON[season] === 0) return;
+    const called = colony.flightCall === true;
+    const chance2 = called ? 1 : FLIGHT_SEASON[season] * (w.accum > FLIGHT_DAMP_GROUND ? 2 : 1);
+    if (rand(world.rng) >= chance2) return;
+    const A = world.ants;
+    let flew = 0;
+    for (let i = 0; i < A.top; i++) {
+      if (!A.alive[i] || A.colony[i] !== colony.id || A.layer[i] !== LAYER_NEST) continue;
+      if ((A.caste[i] === GYNE || A.caste[i] === MALE) && A.state[i] !== S_WALK) {
+        startWalk(world, i, CH_ENTRANCE, S_NUPTIAL);
+        A.timer[i] = 0;
+        flew++;
+      }
+    }
+    colony.flightCall = false;
+    if (flew)
+      world.chronicleEvents.push({
+        type: "nuptialFlight",
+        colony: colony.id,
+        flew,
+        tick: world.tick
+      });
+  }
   function promote(world, colony, i, mated) {
     const A = world.ants;
     A.caste[i] = QUEEN;
@@ -3638,7 +3884,8 @@
     A.timer[i] = 0;
     A.life[i] = world.params.queenLifespan * TICKS_PER_DAY * 40 * (0.7 + 0.6 * rand(world.rng));
     A.age[i] = 0;
-    A.health[i] = colony.species.health * 4;
+    A.maxHealth[i] = colony.species.health * 4;
+    A.health[i] = A.maxHealth[i];
     colony.counts.queens++;
     colony.queenGeneration = (colony.queenGeneration ?? 0) + 1;
     world.chronicleEvents.push({
@@ -3665,6 +3912,11 @@
   var WASTE_INFECTION_DOSE = 0.08;
   var DORMANT_BELOW = 6;
   var WAKE_ABOVE = 9;
+  var CORPSE_SCENT = 0.4;
+  var SURFACE_CORPSE_ROTS = 4 * TICKS_PER_DAY;
+  var NEST_CORPSE_ROTS = 12 * TICKS_PER_DAY;
+  var CORPSE_WASTE = 2;
+  var UNDERTAKER_RANGE = 30;
   function updateCounts(world) {
     const A = world.ants;
     for (const colony of world.colonies) {
@@ -3795,10 +4047,45 @@
       });
     }
   }
+  function tendCorpses(world) {
+    const list = world.corpses;
+    let nestDead = 0;
+    for (const colony of world.colonies) colony.surfaceDead = 0;
+    let write2 = 0;
+    for (let k = 0; k < list.length; k++) {
+      const b = list[k];
+      const age = world.tick - b.born;
+      const colony = world.colonies[b.colony];
+      if (b.layer === 1) {
+        if (age > NEST_CORPSE_ROTS) {
+          colony.waste += CORPSE_WASTE;
+          if (colony.nest) colony.nest.dirty = true;
+          continue;
+        }
+        nestDead++;
+        if (colony.nest) deposit(colony.nest.fields.death, b.x, b.y, CORPSE_SCENT);
+      } else {
+        if (age > SURFACE_CORPSE_ROTS) continue;
+        deposit(world.fields.death, b.x, b.y, CORPSE_SCENT);
+        const home = colony.entrances[0];
+        if ((b.x - home.x) ** 2 + (b.y - home.y) ** 2 < UNDERTAKER_RANGE * UNDERTAKER_RANGE)
+          colony.surfaceDead++;
+      }
+      list[write2++] = b;
+    }
+    list.length = write2;
+    world.corpsesInNest = nestDead;
+  }
+  function reviewWar(world, colony) {
+    const raid = colony.raid;
+    if (!raid || world.tick <= raid.until) return;
+    world.chronicleEvents.push({ type: "warEnded", target: raid.target, tick: world.tick });
+    colony.raid = null;
+    colony.policy.warTarget = -1;
+  }
   function stepColonyNeeds(world) {
     updateCounts(world);
-    world.corpsesInNest = 0;
-    for (const b of world.corpses) if (b.layer === 1) world.corpsesInNest++;
+    tendCorpses(world);
     for (const colony of world.colonies) {
       colony.alarm *= ALARM_DECAY;
       if (colony.abstractNest) continue;
@@ -3810,6 +4097,8 @@
       wasteAndHygiene(world, colony);
       updateDormancy(world, colony);
       queenPolitics(world, colony);
+      considerFlight(world, colony);
+      reviewWar(world, colony);
       computeStimuli(world, colony);
     }
   }
@@ -3830,7 +4119,13 @@
     raidBias: 0,
     brood: "normal",
     foodPref: ALL_FOODS,
-    deposit: 1
+    deposit: 1,
+    /** How far beyond the usual radius its guards patrol. Above 1 means a territorial species. */
+    patrol: 1,
+    /** Multiplies the chance of carrying off brood in a raid. Slave-makers live by this. */
+    broodThief: 1,
+    /** Farmers carry food to a fungus garden, which only slowly turns into something to eat. */
+    farmer: false
   };
   var SPECIES = {
     player: {
@@ -3881,6 +4176,7 @@
       colour: "#5a3a1c",
       foodPref: { seed: 0, insect: 0, fruit: 1, nectar: 0, honeydew: 0, substrate: 2, scraps: 0 },
       capacity: 1.3,
+      farmer: true,
       aggression: 0.25,
       maxPopulation: 600
     },
@@ -3894,6 +4190,7 @@
       attack: 1.8,
       aggression: 0.7,
       raidBias: 1.4,
+      broodThief: 12,
       capacity: 0.6,
       maxPopulation: 300
     },
@@ -3911,6 +4208,7 @@
       capacity: 1.6,
       aggression: 0.55,
       growth: 0.6,
+      patrol: 3,
       maxPopulation: 220
     }
   };
@@ -3941,6 +4239,12 @@
         lost: 0
       },
       dayForaged: 0,
+      dayDirect: 0,
+      dayWalked: 0,
+      surfaceDead: 0,
+      reports: [],
+      reportAt: 0,
+      flightCall: false,
       deathsToday: 0,
       stimuli: new Float64Array(NUM_TASKS),
       policy: { taskBias: new Float64Array(NUM_TASKS).fill(1), soldierBias: 1, warTarget: -1 },
@@ -3983,6 +4287,12 @@
   var GRASS_LEVEL = 0.53;
   var LITTER_LEVEL = 0.6;
   var BARE_LEVEL = 0.4;
+  var NEST_MIN_ELEVATION = 0.47;
+  var TWIGS_MIN = 18;
+  var TWIGS_EXTRA = 14;
+  var TWIG_LENGTH_MIN = 5;
+  var TWIG_LENGTH_MAX = 14;
+  var TWIG_RADIUS = 0.7;
   function paintDisc(s, cx, cy, r, type, wobble = 0, seed = 0) {
     const { w, h } = s;
     const R = r + wobble;
@@ -4067,6 +4377,14 @@
       r: range(r, 3, 5)
     };
     paintCapsule(s, log.x0, log.y0, log.x1, log.y1, log.r, TR_LOG);
+    const twigCount = TWIGS_MIN + randInt(r, TWIGS_EXTRA);
+    for (let k = 0; k < twigCount; k++) {
+      const a = rand(r) * Math.PI;
+      const len = range(r, TWIG_LENGTH_MIN, TWIG_LENGTH_MAX);
+      const tx = range(r, 10, w - 10);
+      const ty = range(r, 10, h - 10);
+      paintCapsule(s, tx, ty, tx + Math.cos(a) * len, ty + Math.sin(a) * len, TWIG_RADIUS, TR_TWIG);
+    }
     return { beds, log, wallEdge: edge };
   }
   function chooseNestSite(world, avoid = [], minDistance = 0) {
@@ -4088,7 +4406,7 @@
       const x = Math.floor(range(r, 0.15, 0.85) * w);
       const y = Math.floor(range(r, 0.15, 0.85) * h);
       if (!free(x, y, 5)) continue;
-      if (s.elevation[y * w + x] < 0.42) continue;
+      if (s.elevation[y * w + x] < NEST_MIN_ELEVATION) continue;
       if (avoid.some((a) => Math.hypot(a.x - x, a.y - y) < minDistance)) continue;
       return { x, y };
     }
@@ -4119,6 +4437,8 @@
   var HOME_HEAL_PER_DAY = 0.05;
   var MIN_RIVAL_DISTANCE = 75;
   var SOLDIER_SHARE = 0.1;
+  var GARDEN_RATE = 2e-3;
+  var GARDEN_YIELD = 0.85;
   var DAUGHTER_WORKERS = 6;
   var DAUGHTER_STORE = 12;
   var MIN_FOUNDING_SPACING = 40;
@@ -4136,7 +4456,6 @@
     initColonyStats(colony);
     world.colonies.push(colony);
     for (let k = 0; k < workers; k++) birth(world, colony);
-    world.cache.spatialS = null;
     world.chronicleEvents.push({
       type: "rivalFounded",
       colony: colony.id,
@@ -4237,6 +4556,14 @@
       }
     }
   }
+  function farmFungus(colony) {
+    const f = colony.fungus;
+    const used = f.substrate * GARDEN_RATE;
+    if (used <= 0) return;
+    f.substrate -= used;
+    colony.stores.dry += used * GARDEN_YIELD;
+    colony.ledger.spoiled += used * (1 - GARDEN_YIELD);
+  }
   function stepRival(world, colony) {
     if (colony.extinct) return;
     const p = world.params;
@@ -4271,10 +4598,12 @@
         }
       }
     }
-    if (colony.home.stolen > 0 && colony.speciesId === "slaver") {
+    while (colony.home.stolen >= 1) {
       colony.home.stolen--;
-      birth(world, colony);
+      colony.stats.captives = (colony.stats.captives ?? 0) + 1;
+      if (birth(world, colony) < 0) break;
     }
+    if (colony.species.farmer) farmFungus(colony);
     if (world.tick % TICKS_PER_DAY === 0) dailyDecisions(world, colony);
     computeStimuli(world, colony);
     if (colony.home.health <= 0 || adults2 === 0 && colony.stores.dry < BIRTH_COST) {
@@ -5011,6 +5340,7 @@
       chambers,
       trailStrength: totalOf(colony.fields.food),
       territory: territoryArea(colony),
+      trailEfficiency: colony.dayWalked > 0 ? Math.min(1, colony.dayDirect / colony.dayWalked) : 0,
       temp: world.weather.temp,
       infected: colony.infected ?? 0,
       food: colonyFoodHeld(world, colony),
@@ -5023,6 +5353,8 @@
     stats2.trophallaxisToday = 0;
     stats2.groomingsToday = 0;
     colony.dayForaged = 0;
+    colony.dayDirect = 0;
+    colony.dayWalked = 0;
     colony.deathsToday = 0;
     for (const r of world.colonies.slice(1)) {
       r.dayForaged = 0;
@@ -5211,6 +5543,10 @@
       "You have turned the colony against the {name}s. Parties are gathering at the door.",
       "War with the {name}s. The bravest are leaving first."
     ],
+    warEnded: [
+      "The parties sent against the {name}s have come home.",
+      "The fighting with the {name}s has died down, and the colony has gone back to its work."
+    ],
     evacuation: ["At your urging, the alarm has gone through the nest. Nurses are moving the brood."],
     entranceMoved: [
       "The diggers broke through to daylight, and the colony has a new door to the {dir}.",
@@ -5240,6 +5576,11 @@
     aphidsHerded: [
       "Foragers keep going back to {herd} aphids to the {dir}. They stroke them for honeydew, and the herd is growing.",
       "The colony now has livestock: {herd} aphids to the {dir}, guarded and milked."
+    ],
+    discovery: [
+      "Something new: {title}. {text}",
+      "The colony has found a new way of living. {title}: {text}",
+      "Nobody taught them this. {title}. {text}"
     ],
     achievement: ["Achieved: {title}."],
     scenarioWon: ["The goal has been met. The colony does not know, and carries on."],
@@ -5616,6 +5957,10 @@
     warDeclared(world, e) {
       say(world, "warDeclared", { name: world.colonies[e.target].species.name }, true);
     },
+    warEnded(world, e) {
+      const target = world.colonies[e.target];
+      if (target) say(world, "warEnded", { name: target.species.name, fell: target.extinct });
+    },
     evacuation(world) {
       say(world, "evacuation", {}, true);
     },
@@ -5652,6 +5997,9 @@
           { herd: Math.round(e.herd), dir: place(world, e.x, e.y).dir },
           true
         );
+    },
+    discovery(world, e) {
+      say(world, "discovery", { title: e.title, text: e.text }, true);
     },
     achievement(world, e) {
       say(world, "achievement", { title: e.title }, true);
@@ -5833,6 +6181,11 @@
   }
 
   // src/ants/surfaceAnt.js
+  var SCENT_OF_DEATH_MIN = 0.1;
+  var CORPSE_SEARCH_NOISE = 0.8;
+  var CORPSE_CHECK_PERIOD = 4;
+  var CORPSE_REACH = 2.5;
+  var CORPSE_SEARCH_TICKS = 400;
   var GUARD_SHIFT = 420;
   var GUARD_RADIUS = 11;
   var IDENTITY_DEPOSIT = 0.8;
@@ -5880,7 +6233,8 @@
     if ((world.tick + i) % 6 === 0) deposit(colony.fields.identity, A.x[i], A.y[i], IDENTITY_DEPOSIT);
     const alarm = steerByField(world, i, world.fields.alarm.a, s.w, s.h);
     if (alarm < ALARM_FOLLOW_MIN) {
-      if (homeDistance2(A, i) > GUARD_RADIUS * GUARD_RADIUS) {
+      const patrol = GUARD_RADIUS * colony.species.patrol;
+      if (homeDistance2(A, i) > patrol * patrol) {
         A.h[i] += angleDiff(Math.atan2(A.homeY[i] - A.y[i], A.homeX[i] - A.x[i]), A.h[i]) * 0.3;
       }
       A.h[i] += (rand(world.rng) - 0.5) * 0.7;
@@ -5897,6 +6251,37 @@
       void 0,
       world.fields.alarm.a
     );
+  }
+  function stepSeekCorpseOutside(world, i) {
+    const { ants: A, params: p, surface: s } = world;
+    const c = (A.y[i] | 0) * s.w + (A.x[i] | 0);
+    A.timer[i]++;
+    const scent = steerByField(world, i, world.fields.death.a, s.w, s.h);
+    if (scent < SCENT_OF_DEATH_MIN) A.h[i] += (rand(world.rng) - 0.5) * CORPSE_SEARCH_NOISE;
+    if (A.timer[i] % CORPSE_CHECK_PERIOD === 0) {
+      const list = world.corpses;
+      for (let k = 0; k < list.length; k++) {
+        const b = list[k];
+        if (b.layer !== LAYER_SURFACE) continue;
+        const dx = b.x - A.x[i];
+        const dy = b.y - A.y[i];
+        if (dx * dx + dy * dy < CORPSE_REACH * CORPSE_REACH) {
+          list.splice(k, 1);
+          A.loadType[i] = L_CORPSE;
+          A.load[i] = 1;
+          A.state[i] = S_DUMP_SOIL;
+          A.timer[i] = 0;
+          A.h[i] = Math.atan2(A.y[i] - A.homeY[i], A.x[i] - A.homeX[i]);
+          colonyOf(world, i).stats.buried++;
+          return;
+        }
+      }
+    }
+    if (A.timer[i] > CORPSE_SEARCH_TICKS) {
+      A.state[i] = S_RETURN;
+      return;
+    }
+    stepForward(world, i, p.antSpeed * s.speed[c], void 0, world.fields.death.a);
   }
   function stepDump(world, i) {
     const { ants: A, params: p, surface: s } = world;
@@ -6018,6 +6403,8 @@
     anyNeighbour(world, i, 1.6, (j) => {
       if (A.colony[j] !== colony) return false;
       if (A.infection[j] > 0.01) {
+        A.contactTick[i] = world.tick;
+        A.contactTick[j] = world.tick;
         A.infection[j] = Math.max(0, A.infection[j] - p.groomEffect);
         if (rand(world.rng) < p.diseaseTransmission * 4) {
           A.infection[i] = Math.min(1, A.infection[i] + 0.02);
@@ -6298,8 +6685,10 @@
     }
     if (target.home) {
       target.home.health -= RAID_DAMAGE_HOME * colony.species.attack;
-    } else if (rand(world.rng) < RAID_BROOD_CHANCE) {
-      stealBrood(world, target);
+      if (colony.home && rand(world.rng) < RAID_BROOD_CHANCE * (colony.species.broodThief - 1))
+        colony.home.stolen++;
+    } else if (rand(world.rng) < RAID_BROOD_CHANCE * colony.species.broodThief) {
+      if (stealBrood(world, target) && colony.home) colony.home.stolen++;
     }
   }
   function stealBrood(world, target) {
@@ -6312,9 +6701,10 @@
         b.free[b.freeTop++] = j;
         while (b.top > 0 && !b.alive[b.top - 1]) b.top--;
         target.stats.broodLost++;
-        return;
+        return true;
       }
     }
+    return false;
   }
 
   // src/ants/forager.js
@@ -6351,6 +6741,11 @@
   var TRUST_LOSS = 0.998;
   var TRUST_MIN = 0.25;
   var GIVE_WAY_TICKS = 3;
+  var IDENTITY_PERIOD = 6;
+  var IDENTITY_MARK = 0.3;
+  var TERRITORY_PERIOD = 16;
+  var TERRITORY_NOTICED = 1.2;
+  var TERRITORY_TURN_CHANCE = 0.6;
   var PAINT_FOLLOW_MIN = 0.2;
   var FORGET_AT_WALL = 0.25;
   var decayed = (world, steps) => world.params.depositBase * Math.exp(-steps / world.params.depositDecay);
@@ -6458,6 +6853,20 @@
     const chance2 = smelled ? BRIDGE_CHANCE_SMELL : guided ? BRIDGE_CHANCE_TRAIL : BRIDGE_CHANCE_LOST;
     return tryBridge(world, i, chance2);
   }
+  function respectTerritory(world, i, colony, cell) {
+    const own = colony.fields.identity.a[cell];
+    let foreign = 0;
+    for (const other of world.colonies) {
+      if (other === colony || other.extinct) continue;
+      const v = other.fields.identity.a[cell];
+      if (v > foreign) foreign = v;
+    }
+    if (foreign < TERRITORY_NOTICED || foreign < own) return;
+    if (rand(world.rng) < TERRITORY_TURN_CHANCE * (1 - colony.species.aggression)) {
+      world.ants.h[i] += Math.PI;
+      colony.stats.territoryTurns = (colony.stats.territoryTurns ?? 0) + 1;
+    }
+  }
   function stepSearch(world, i) {
     const { ants: A, params: p, surface: s, cache } = world;
     const colony = world.colonies[A.colony[i]];
@@ -6517,6 +6926,7 @@
     if (!colony.immortal && colony.counts.workers < TANDEM_SMALL_COLONY && A.memQ[i] > 0 && A.steps[i] < 4) {
       if (rand(world.rng) < p.tandemRate && tryStartTandem(world, i)) return;
     }
+    if ((world.tick + i) % TERRITORY_PERIOD === 0) respectTerritory(world, i, colony, cell);
     const hx = A.homeX[i] - x;
     const hy = A.homeY[i] - y;
     const reach = p.searchRadius * (scout ? SCOUT_RANGE : 1);
@@ -6538,6 +6948,8 @@
     const cell = (y | 0) * s.w + (x | 0);
     const laden = A.load[i] > 0;
     A.steps[i] += 1;
+    if ((world.tick + i) % IDENTITY_PERIOD === 0)
+      deposit(colony.fields.identity, x, y, IDENTITY_MARK);
     if (laden) {
       const q = Math.pow(A.loadQ[i], p.qualityWeight);
       deposit(colony.fields.food, x, y, decayed(world, A.steps[i]) * q * colony.species.deposit);
@@ -6601,7 +7013,8 @@
         world.tripLog.push({ tick: world.tick, kind: "home", len: A.tripLen[i], id: A.target[i] });
       }
       reportSite(world, i, colony);
-      colony.stores.dry += A.load[i];
+      if (colony.species.farmer) colony.fungus.substrate += A.load[i];
+      else colony.stores.dry += A.load[i];
       A.load[i] = 0;
       A.loadType[i] = L_NONE;
     }
@@ -6645,7 +7058,10 @@
   var SNACK = 0.15;
   var COLD_DAMAGE_TEMP = -3;
   var COLD_DAMAGE = 15e-4;
+  var COLD_HARDY_DEGREES2 = 3;
+  var WOUNDED_BELOW = 0.4;
   var NEST_DROWN_DEPTH = 0.6;
+  var NEST_FLEE_DEPTH = 0.3;
   var NEST_DROWN_RATE = 4e-3;
   function metabolicScale(temp) {
     const k = Math.pow(2, (temp - 20) / 10);
@@ -6700,7 +7116,11 @@
       A.state[i] = S_RAFT;
       return;
     }
-    if (world.weather.temp < COLD_DAMAGE_TEMP) {
+    if (state === S_SEARCH && A.health[i] < A.maxHealth[i] * WOUNDED_BELOW) {
+      A.state[i] = S_RETURN;
+      return;
+    }
+    if (world.weather.temp < COLD_DAMAGE_TEMP - (colony.genome ? colony.genome.coldHardy * COLD_HARDY_DEGREES2 : 0)) {
       A.health[i] -= COLD_DAMAGE;
       if (A.health[i] <= 0) {
         killAnt(world, i, D_COLD);
@@ -6732,6 +7152,10 @@
       }
     }
     const state = A.state[i];
+    if (wet > NEST_FLEE_DEPTH && state !== S_WALK && state !== S_QUEEN) {
+      startWalk(world, i, CH_ENTRANCE, S_REST);
+      return;
+    }
     if (colony.dormant && state === S_REST && A.caste[i] !== QUEEN) {
       startWalk(world, i, CH_HIBERNATE, S_DORMANT);
     } else if (!colony.dormant && state === S_DORMANT) {
@@ -6795,6 +7219,9 @@
         case S_GUARD:
           stepGuard(world, i);
           break;
+        case S_SEEK_CORPSE_OUTSIDE:
+          stepSeekCorpseOutside(world, i);
+          break;
         case S_FIGHT:
           stepFight(world, i);
           break;
@@ -6837,6 +7264,8 @@
 
   // src/nest/climate.js
   var CLIMATE_PERIOD = 60;
+  var TRAFFIC_FADE = 0.97;
+  var CAVE_ALARM = 10;
   var THERMAL_DEPTH = 28;
   var SOIL_WARMTH = 5;
   var ANT_HEAT = 0.4;
@@ -6861,8 +7290,9 @@
   function stepClimate(world, colony) {
     const nest = colony.nest;
     if (world.tick % CLIMATE_PERIOD !== 0) return;
-    const { w, h, temp, hum, moist, soil } = nest;
+    const { w, h, temp, hum, moist, soil, traffic } = nest;
     const rain = world.weather.rain;
+    for (let i = 0; i < traffic.length; i++) traffic[i] *= TRAFFIC_FADE;
     const profile = new Float32Array(h);
     for (let y = 0; y < h; y++) profile[y] = soilTemperature(world, y);
     const rainIn = rain * world.params.moistureGain * CLIMATE_PERIOD / TICKS_PER_DAY;
@@ -6935,6 +7365,8 @@
     if (inflow && !nest.floodActive) {
       nest.floodActive = true;
       world.chronicleEvents.push({ type: "floodStart", colony: colony.id, tick: world.tick });
+      colony.alarm = 1;
+      deposit(nest.fields.alarm, nest.entrances[0].nx % w, 1, CAVE_ALARM);
     }
     let total = 0;
     for (let y = h - 2; y >= 0; y--) {
@@ -7024,6 +7456,7 @@
       const filled = roof.slice(0, fall);
       const deaths = crushContents(world, colony, filled);
       for (const cell of filled) fillCell(nest, cell);
+      deposit(nest.fields.alarm, c.cx, c.cy, CAVE_ALARM);
       c.dug = Math.max(0, c.dug - filled.length);
       world.chronicleEvents.push({
         type: "caveIn",
@@ -7580,8 +8013,25 @@
       }
     }
   }
+  function checkDiscoveries(world) {
+    const colony = world.colonies[0];
+    if (!colony.nest) return;
+    world.discoveries = world.discoveries ?? {};
+    for (const d of DISCOVERIES) {
+      if (world.discoveries[d.id] || !d.check(world)) continue;
+      world.discoveries[d.id] = world.tick;
+      world.chronicleEvents.push({
+        type: "discovery",
+        id: d.id,
+        title: d.title,
+        text: d.text,
+        tick: world.tick
+      });
+    }
+  }
   function stepCampaign(world) {
     if (world.tick % CHECK_PERIOD !== 0) return;
+    checkDiscoveries(world);
     checkAchievements(world);
     checkScenario(world);
   }
@@ -7596,6 +8046,7 @@
     [L_CORPSE]: "#1c1610",
     [L_BROOD]: "#f3ecd8"
   };
+  var CONTACT_SHOW_TICKS = 16;
   var LOD_DOT = 1.8;
   var LOD_BODY = 5;
   var TASK_COLOURS = {
@@ -7613,6 +8064,7 @@
     const state = A.state[i];
     const moving = state !== S_REST && state !== S_DORMANT && state !== S_BRIDGE;
     const phase = moving ? tick * (state === S_FLEE ? 1.1 : 0.7) + i : i * 3;
+    if (state === S_FIGHT) ctx.translate(Math.sin(tick * 0.9 + i) * s * 0.4, 0);
     const queen = caste === QUEEN || caste === GYNE;
     const headR = s * (caste === SOLDIER ? 0.85 : 0.6);
     const thoraxL = s * 0.7;
@@ -7674,7 +8126,8 @@
         ctx.fill();
       }
     }
-    const flick = Math.sin(tick * 0.31 + i * 1.7) * s * 0.3;
+    const touching = tick - A.contactTick[i] < CONTACT_SHOW_TICKS;
+    const flick = Math.sin(tick * (touching ? 1.4 : 0.31) + i * 1.7) * s * (touching ? 0.55 : 0.3);
     const hx = thoraxL + headR * 1.3;
     ctx.lineWidth = Math.max(0.4, s * 0.09);
     for (const side of [-1, 1]) {
@@ -7683,6 +8136,22 @@
       ctx.lineTo(hx + s * 0.35, side * (s * 0.7 + (side > 0 ? flick : -flick)));
       ctx.lineTo(hx + s * 1, side * (s * 0.5 + (side > 0 ? flick : -flick) * 0.5));
       ctx.stroke();
+    }
+    if (state === S_FIGHT) {
+      ctx.strokeStyle = base;
+      ctx.lineWidth = Math.max(0.6, s * 0.16);
+      for (const side of [-1, 1]) {
+        ctx.beginPath();
+        ctx.moveTo(hx, side * headR * 0.4);
+        ctx.lineTo(hx + s * 0.8, side * s * (0.55 + 0.25 * Math.sin(tick * 1.1 + i)));
+        ctx.stroke();
+      }
+    }
+    if (touching) {
+      ctx.fillStyle = "rgba(245,230,180,0.75)";
+      ctx.beginPath();
+      ctx.arc(hx + s * 0.75, 0, Math.max(0.5, s * 0.13), 0, 6.3);
+      ctx.fill();
     }
     const type = A.loadType[i];
     if (type !== L_NONE) {
@@ -8460,7 +8929,8 @@
     [TR_STONE]: [128, 124, 118],
     [TR_LOG]: [92, 62, 40],
     [TR_WALL]: [122, 84, 70],
-    [TR_BARRIER]: [100, 92, 80]
+    [TR_BARRIER]: [100, 92, 80],
+    [TR_TWIG]: [98, 70, 44]
   };
   function solidDistance(surface, cap2) {
     const { w, h, block } = surface;
@@ -8505,7 +8975,7 @@
         const edgeX = Math.max(0, Math.min(w - 1, fx + warpX * EDGE_WOBBLE | 0));
         const edgeY = Math.max(0, Math.min(h - 1, fy + warpY * EDGE_WOBBLE | 0));
         const solidNow = terrain[edgeY * w + edgeX];
-        const isSolid = solidNow === TR_STONE || solidNow === TR_LOG || solidNow === TR_WALL || solidNow === TR_BARRIER;
+        const isSolid = solidNow === TR_STONE || solidNow === TR_LOG || solidNow === TR_WALL || solidNow === TR_BARRIER || solidNow === TR_TWIG;
         const type = isSolid ? solidNow : terrain[cy * w + cx];
         const base = PALETTE[type];
         const grain = hash(x, y);
@@ -8527,6 +8997,8 @@
         } else if (type === TR_STONE) {
           const crack = valueNoise(fx * 0.9, fy * 0.9, 3);
           k = 0.7 + crack * 0.55 + (grain - 0.5) * 0.08;
+        } else if (type === TR_TWIG) {
+          k = 0.75 + (valueNoise(fx * 2.4, fy * 2.4, 2) - 0.5) * 0.7;
         } else if (type === TR_LOG) {
           const bark = Math.sin((fx + fy) * 3.2 + valueNoise(fx * 0.5, fy * 0.5, 2) * 9);
           k = 0.65 + bark * 0.2 + (grain - 0.5) * 0.12;
@@ -9882,6 +10354,8 @@
   var PICK_RADIUS_PX = 18;
   var PAINT_SPACING = 0.6;
   var FOOD_AMOUNT = 60;
+  var MARKER_RADIUS = 1.5;
+  var MARKER_STRENGTH = 12;
   var DRAG_TOOLS = /* @__PURE__ */ new Set(["barrier", "unbarrier", "plank", "markTunnel"]);
   var PAINT_TOOLS = /* @__PURE__ */ new Set(["attract", "repel", "nogo"]);
   function activeCam(app) {
@@ -9945,6 +10419,23 @@
         const ant = pickAnt(app, e);
         app.renderer.selected = ant;
         if (ant < 0) app.renderer.follow = -1;
+        break;
+      }
+      case "marker":
+        issue(world, {
+          type: "paint",
+          field: "attract",
+          x: w.x,
+          y: w.y,
+          r: MARKER_RADIUS,
+          amount: MARKER_STRENGTH
+        });
+        break;
+      case "markEntrance": {
+        const door = world.colonies[0].nest.entrances[0];
+        const sx = door.sx + (w.x - door.nx) * 2;
+        issue(world, { type: "moveEntrance", x: sx, y: door.sy, keepOld: true });
+        app.toast("A new door is planned. Diggers must cut it first.");
         break;
       }
       case "food":
@@ -10427,6 +10918,16 @@
       })).filter((s) => s.values.some((v) => v > 0))
     },
     {
+      title: "Trail efficiency: straight line against the route walked, in percent",
+      series: (rows) => [
+        {
+          label: "Efficiency",
+          colour: "#ffbe3c",
+          values: pick2(rows, (r) => (r.trailEfficiency ?? 0) * 100)
+        }
+      ]
+    },
+    {
       title: "Trail strength and territory",
       series: (rows) => [
         {
@@ -10666,6 +11167,39 @@
         )
       );
     }
+    panel.append(
+      el("h4", {}, "Discoveries"),
+      el(
+        "p",
+        { class: "note" },
+        "Nothing here can be bought. These appear when the colony starts doing them."
+      )
+    );
+    const found = w.discoveries ?? {};
+    const KINDS2 = {
+      foraging: "How it feeds",
+      architecture: "How it builds",
+      defence: "How it defends"
+    };
+    for (const kind in KINDS2) {
+      panel.append(el("div", { class: "note", style: { marginTop: "6px" } }, KINDS2[kind]));
+      for (const d of DISCOVERIES.filter((x) => x.kind === kind)) {
+        const has = found[d.id] !== void 0;
+        panel.append(
+          el(
+            "div",
+            { class: `ach${has ? " got" : ""}` },
+            el("span", { class: "mark" }, has ? "x" : ""),
+            el(
+              "span",
+              {},
+              el("b", {}, has ? d.title : "Not yet seen"),
+              has ? el("div", { class: "note" }, d.text) : null
+            )
+          )
+        );
+      }
+    }
     panel.append(el("h4", {}, "Achievements"));
     const got = w.achievements ?? {};
     for (const a of ACHIEVEMENTS) {
@@ -10787,6 +11321,7 @@
     },
     { id: "repel", label: "Paint repellent", hint: "Paint a smell ants will turn from." },
     { id: "nogo", label: "No-go zone", hint: "A strong, lasting repellent." },
+    { id: "marker", label: "Scent marker", hint: "One strong dab of attractant, to mark a spot." },
     { group: "Interventions" },
     { id: "food", label: "Place food", hint: "Drop a pile of seeds. Ants still have to find it." },
     {
@@ -10839,6 +11374,11 @@
       id: "markVent",
       label: "Ventilation shaft",
       hint: "Click a spot. A shaft runs from there up to the surface."
+    },
+    {
+      id: "markEntrance",
+      label: "New entrance",
+      hint: "Click a column of the nest. Diggers cut upward from there, and a second door opens."
     },
     {
       id: "relocate",

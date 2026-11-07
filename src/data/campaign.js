@@ -1,8 +1,20 @@
 // Scenarios and achievements. Nothing here is required: sandbox and terrarium modes skip it all.
 // A goal is a pure function of the world, so scenarios can be tested headlessly.
-import { DAYS_PER_YEAR, TICKS_PER_DAY, WINTER } from './constants.js';
+import {
+  CH_GRAVE,
+  CH_GUARD,
+  CH_HIBERNATE,
+  CH_NURSERY,
+  CH_STORE,
+  CH_WASTE,
+  DAYS_PER_YEAR,
+  TICKS_PER_DAY,
+  WINTER,
+} from './constants.js';
 import { seasonOf } from '../sim/time.js';
 
+const hasRoom = (w, type) =>
+  w.colonies[0].nest.chambers.some((c) => c.type === type && c.state === 'ready');
 const adults = (w) => w.colonies[0].counts.workers + w.colonies[0].counts.soldiers;
 const food = (w) => w.colonies[0].stores.dry + w.colonies[0].stores.wet;
 const days = (w) => Math.floor(w.tick / TICKS_PER_DAY);
@@ -208,6 +220,118 @@ export const ACHIEVEMENTS = [
     title: 'Last colony standing',
     text: 'Outlast every rival.',
     check: (w) => w.colonies.length > 1 && w.colonies.slice(1).every((c) => c.extinct),
+  },
+];
+
+/**
+ * Tech-like discoveries. None can be bought: each is recognised when the colony has done the thing.
+ * Kinds: foraging strategies, nest architecture, defence.
+ */
+export const DISCOVERIES = [
+  {
+    id: 'trails',
+    kind: 'foraging',
+    title: 'Scent trails',
+    text: 'Foragers have started laying a path others can follow.',
+    check: (w) => w.colonies[0].ledger.foraged > 20,
+  },
+  {
+    id: 'recruitment',
+    kind: 'foraging',
+    title: 'Passing the word',
+    text: 'Ants are telling nestmates where the good food is.',
+    check: (w) => (w.colonies[0].stats.recruited ?? 0) > 10,
+  },
+  {
+    id: 'tandem',
+    kind: 'foraging',
+    title: 'Tandem running',
+    text: 'One ant teaching another a route, step by step.',
+    check: (w) => (w.colonies[0].stats.tandemRuns ?? 0) > 0,
+  },
+  {
+    id: 'groupCarry',
+    kind: 'foraging',
+    title: 'Group carrying',
+    text: 'Several ants hauling something none could move alone.',
+    check: (w) => (w.colonies[0].stats.groupCarries ?? 0) > 0,
+  },
+  {
+    id: 'aphids',
+    kind: 'foraging',
+    title: 'Aphid herding',
+    text: 'Ants tending a herd, milking it for honeydew.',
+    check: (w) => !!w.colonies[0].discoveries.aphids,
+  },
+  {
+    id: 'fungus',
+    kind: 'foraging',
+    title: 'Fungus farming',
+    text: 'Leaves grow a garden below ground, and the garden feeds the colony.',
+    check: (w) => !!w.colonies[0].discoveries.fungus,
+  },
+  {
+    id: 'bridges',
+    kind: 'foraging',
+    title: 'Living bridges',
+    text: 'Ants linking their bodies so that others can cross water.',
+    check: (w) => (w.colonies[0].stats.bridgeLinks ?? 0) > 0,
+  },
+  {
+    id: 'nursery',
+    kind: 'architecture',
+    title: 'A separate nursery',
+    text: 'The brood now has a room of its own.',
+    check: (w) => hasRoom(w, CH_NURSERY),
+  },
+  {
+    id: 'granary',
+    kind: 'architecture',
+    title: 'A granary',
+    text: 'Food is kept in a room set aside for it.',
+    check: (w) => hasRoom(w, CH_STORE),
+  },
+  {
+    id: 'hibernaculum',
+    kind: 'architecture',
+    title: 'Deep winter quarters',
+    text: 'A room far enough down that the frost cannot reach it.',
+    check: (w) => hasRoom(w, CH_HIBERNATE),
+  },
+  {
+    id: 'sanitation',
+    kind: 'architecture',
+    title: 'Sanitation',
+    text: 'Waste and the dead now have somewhere to go that is not the nursery.',
+    check: (w) => hasRoom(w, CH_WASTE) || hasRoom(w, CH_GRAVE),
+  },
+  {
+    id: 'ventilation',
+    kind: 'architecture',
+    title: 'Ventilation',
+    text: 'A shaft to the surface lets the nest breathe.',
+    check: (w) => w.colonies[0].nest.vents.length > 0,
+  },
+  {
+    id: 'secondDoor',
+    kind: 'architecture',
+    title: 'A second way out',
+    text: 'The colony has more than one entrance.',
+    check: (w) => w.colonies[0].nest.entrances.length > 1,
+  },
+  {
+    id: 'guardPost',
+    kind: 'defence',
+    title: 'A guard post',
+    text: 'A room beside the entrance, for those who watch the door.',
+    check: (w) => hasRoom(w, CH_GUARD),
+  },
+  {
+    id: 'soldiers',
+    kind: 'defence',
+    title: 'A soldier caste',
+    text: 'Big-headed workers who eat but do not gather.',
+    check: (w) => w.colonies[0].counts.soldiers >= 10,
   },
 ];
 

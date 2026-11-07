@@ -268,6 +268,10 @@ const HANDLERS = {
   warDeclared(world, e) {
     say(world, 'warDeclared', { name: world.colonies[e.target].species.name }, true);
   },
+  warEnded(world, e) {
+    const target = world.colonies[e.target];
+    if (target) say(world, 'warEnded', { name: target.species.name, fell: target.extinct });
+  },
   evacuation(world) {
     say(world, 'evacuation', {}, true);
   },
@@ -305,6 +309,9 @@ const HANDLERS = {
         { herd: Math.round(e.herd), dir: place(world, e.x, e.y).dir },
         true,
       );
+  },
+  discovery(world, e) {
+    say(world, 'discovery', { title: e.title, text: e.text }, true);
   },
   achievement(world, e) {
     say(world, 'achievement', { title: e.title }, true);

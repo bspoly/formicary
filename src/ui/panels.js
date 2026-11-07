@@ -1,5 +1,5 @@
 // The tabbed side panel: dashboard, charts, chronicle, encyclopedia, goals and saves.
-import { ACHIEVEMENTS, scenarioById } from '../data/campaign.js';
+import { ACHIEVEMENTS, DISCOVERIES, scenarioById } from '../data/campaign.js';
 import { T_DIG, T_FORAGE, T_GUARD, T_NURSE, TASK_NAMES } from '../data/constants.js';
 import { issue } from '../player/commands.js';
 import { renderChartsPanel } from './charts.js';
@@ -198,6 +198,39 @@ function goalsPanel(panel, app) {
             : 'In progress.',
       ),
     );
+  }
+  panel.append(
+    el('h4', {}, 'Discoveries'),
+    el(
+      'p',
+      { class: 'note' },
+      'Nothing here can be bought. These appear when the colony starts doing them.',
+    ),
+  );
+  const found = w.discoveries ?? {};
+  const KINDS = {
+    foraging: 'How it feeds',
+    architecture: 'How it builds',
+    defence: 'How it defends',
+  };
+  for (const kind in KINDS) {
+    panel.append(el('div', { class: 'note', style: { marginTop: '6px' } }, KINDS[kind]));
+    for (const d of DISCOVERIES.filter((x) => x.kind === kind)) {
+      const has = found[d.id] !== undefined;
+      panel.append(
+        el(
+          'div',
+          { class: `ach${has ? ' got' : ''}` },
+          el('span', { class: 'mark' }, has ? 'x' : ''),
+          el(
+            'span',
+            {},
+            el('b', {}, has ? d.title : 'Not yet seen'),
+            has ? el('div', { class: 'note' }, d.text) : null,
+          ),
+        ),
+      );
+    }
   }
   panel.append(el('h4', {}, 'Achievements'));
   const got = w.achievements ?? {};

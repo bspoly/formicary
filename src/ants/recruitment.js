@@ -31,8 +31,10 @@ export function reportSite(world, i, colony) {
   const A = world.ants;
   const value = A.loadQ[i] / (A.tripLen[i] + TRIP_OVERHEAD);
   A.memV[i] = value;
-  colony.reports ??= [];
-  colony.reportAt ??= 0;
+  // Straight-line distance against what was actually walked. The charts panel plots this.
+  colony.dayDirect =
+    (colony.dayDirect ?? 0) + Math.hypot(A.memX[i] - A.homeX[i], A.memY[i] - A.homeY[i]);
+  colony.dayWalked += A.tripLen[i];
   const entry = { x: A.memX[i], y: A.memY[i], q: A.memQ[i], v: value, t: world.tick };
   if (colony.reports.length < REPORT_SLOTS) colony.reports.push(entry);
   else colony.reports[colony.reportAt] = entry;

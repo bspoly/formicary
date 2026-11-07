@@ -6,6 +6,8 @@ import { switchView } from './hud.js';
 const PICK_RADIUS_PX = 18;
 const PAINT_SPACING = 0.6;
 const FOOD_AMOUNT = 60;
+const MARKER_RADIUS = 1.5;
+const MARKER_STRENGTH = 12;
 const DRAG_TOOLS = new Set(['barrier', 'unbarrier', 'plank', 'markTunnel']);
 const PAINT_TOOLS = new Set(['attract', 'repel', 'nogo']);
 
@@ -77,6 +79,25 @@ function clickTool(app, e) {
       const ant = pickAnt(app, e);
       app.renderer.selected = ant;
       if (ant < 0) app.renderer.follow = -1;
+      break;
+    }
+    case 'marker':
+      issue(world, {
+        type: 'paint',
+        field: 'attract',
+        x: w.x,
+        y: w.y,
+        r: MARKER_RADIUS,
+        amount: MARKER_STRENGTH,
+      });
+      break;
+    case 'markEntrance': {
+      // The nest view is a slice, and a column maps to a place on the ground by the same scale
+      // that moveEntrance uses. The first door stays open, since this adds rather than moves.
+      const door = world.colonies[0].nest.entrances[0];
+      const sx = door.sx + (w.x - door.nx) * 2;
+      issue(world, { type: 'moveEntrance', x: sx, y: door.sy, keepOld: true });
+      app.toast('A new door is planned. Diggers must cut it first.');
       break;
     }
     case 'food':

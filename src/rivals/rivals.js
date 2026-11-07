@@ -41,6 +41,8 @@ const RIVAL_GROWTH_DAYS = 160;
 const HOME_HEAL_PER_DAY = 0.05;
 const MIN_RIVAL_DISTANCE = 75;
 const SOLDIER_SHARE = 0.1;
+const GARDEN_RATE = 0.002;
+const GARDEN_YIELD = 0.85;
 const DAUGHTER_WORKERS = 6;
 const DAUGHTER_STORE = 12;
 const MIN_FOUNDING_SPACING = 40;
@@ -67,7 +69,6 @@ export function addRivalColony(
   initColonyStats(colony);
   world.colonies.push(colony);
   for (let k = 0; k < workers; k++) birth(world, colony);
-  world.cache.spatialS = null;
   world.chronicleEvents.push({
     type: 'rivalFounded',
     colony: colony.id,
@@ -180,6 +181,16 @@ function dailyDecisions(world, colony) {
   }
 }
 
+/** Leafcutters cannot eat what they carry. It goes to a garden, and comes back slowly and in part. */
+function farmFungus(colony) {
+  const f = colony.fungus;
+  const used = f.substrate * GARDEN_RATE;
+  if (used <= 0) return;
+  f.substrate -= used;
+  colony.stores.dry += used * GARDEN_YIELD;
+  colony.ledger.spoiled += used * (1 - GARDEN_YIELD);
+}
+
 export function stepRival(world, colony) {
   if (colony.extinct) return;
   const p = world.params;
@@ -223,10 +234,14 @@ export function stepRival(world, colony) {
       }
     }
   }
-  if (colony.home.stolen > 0 && colony.speciesId === 'slaver') {
+  // Captive brood hatches into workers who feed and fight for their captors. They cost nothing to
+  // raise, since another colony already paid for them. That is the whole slave-maker strategy.
+  while (colony.home.stolen >= 1) {
     colony.home.stolen--;
-    birth(world, colony);
+    colony.stats.captives = (colony.stats.captives ?? 0) + 1;
+    if (birth(world, colony) < 0) break;
   }
+  if (colony.species.farmer) farmFungus(colony);
   if (world.tick % TICKS_PER_DAY === 0) dailyDecisions(world, colony);
   computeStimuli(world, colony);
   if (colony.home.health <= 0 || (adults === 0 && colony.stores.dry < BIRTH_COST)) {
