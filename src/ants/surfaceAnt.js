@@ -35,6 +35,7 @@ import { deposit } from '../pheromone/field.js';
 import { rand } from '../sim/rng.js';
 import { areKin } from '../colony/colony.js';
 import { foundDaughterColony } from '../rivals/rivals.js';
+import { doorsShut } from '../nest/climate.js';
 
 const SCENT_OF_DEATH_MIN = 0.1;
 const CORPSE_SEARCH_NOISE = 0.8;
@@ -612,6 +613,8 @@ function assaultHome(world, i, colony, target) {
   target.alarm = Math.min(1, target.alarm + 0.004);
   target.alarmEver = true;
   deposit(world.fields.alarm, A.x[i], A.y[i], ALARM_DEPOSIT);
+  // A plugged door gives raiders nothing to take. They mill about, and in time they go home.
+  if (target.nest && doorsShut(target.nest)) return;
   const steal = Math.min(RAID_STEAL_FOOD, target.stores.dry + target.stores.wet);
   if (steal > 0) {
     const fromWet = Math.min(steal, target.stores.wet);

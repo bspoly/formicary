@@ -60,6 +60,7 @@ import { rand } from '../sim/rng.js';
 import { reconsiderTask, surfaceWarmth } from './tasks.js';
 import { logHistory } from './pool.js';
 import { placeAnt } from './move.js';
+import { doorsShut } from '../nest/climate.js';
 import { chooseDeparture, reportSite } from './recruitment.js';
 
 const NEST_SPEED = 1;
@@ -72,6 +73,7 @@ const HUNGRY = 0.25;
 const EAT_TO = 0.85;
 const WANDER_PERIOD = 25;
 const WANDER_STEP = 0.5;
+const DOOR_SHUT_REST = 40;
 const SPREAD_STEP_A = 0.7548776662;
 const SPREAD_STEP_B = 0.569840291;
 const SETTLE_PERIOD = 6;
@@ -733,6 +735,13 @@ export function enterNest(world, i, entrance) {
 function exitNest(world, i, state) {
   const A = world.ants;
   const colony = world.colonies[A.colony[i]];
+  if (doorsShut(colony.nest)) {
+    // Nobody gets out. An ant with nothing to carry goes back to resting, and may find other work.
+    // One with a load waits here to take it out, so digging stalls while the doors are shut.
+    if (A.loadType[i] === L_NONE) rest(world, i, DOOR_SHUT_REST);
+    else if (A.crop[i] < HUNGRY) eatFromStore(world, i);
+    return;
+  }
   const here = A.x[i] | 0;
   let best = colony.nest.entrances[0];
   for (const e of colony.nest.entrances) {

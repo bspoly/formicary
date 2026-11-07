@@ -20,6 +20,8 @@ import { fillCell } from './nest.js';
 
 const CLIMATE_PERIOD = 60;
 const TRAFFIC_FADE = 0.97;
+const PLUG_TICKS = 150;
+const PLUG_FULL_HANDS = 12;
 const CAVE_ALARM = 10;
 const QUEEN_ROOF_WOUND = 0.3;
 const THERMAL_DEPTH = 28;
@@ -103,6 +105,33 @@ export function stepClimate(world, colony) {
   colony.nestTemp = cells ? sum / cells : profile[Math.min(h - 1, 20)];
 }
 
+/** A door counts as shut only when the plug is finished. Until then, ants and water still get by. */
+export const doorsShut = (nest) => nest.doorPlug >= 1;
+
+/**
+ * Plugging the doors, or digging them out again. Many ants block their nest entrances when army ants
+ * raid (LaMon and Topoff, 1981). It takes workers and it takes time, so it has to be done ahead of
+ * trouble, and a founding queen with no workers cannot do it at all.
+ */
+export function stepDoors(world, colony) {
+  const nest = colony.nest;
+  const target = nest.sealOrder ? 1 : 0;
+  if (nest.doorPlug === target) return;
+  const hands = Math.min(1, colony.counts.workers / PLUG_FULL_HANDS);
+  const step = hands / PLUG_TICKS;
+  nest.doorPlug =
+    nest.doorPlug < target
+      ? Math.min(target, nest.doorPlug + step)
+      : Math.max(target, nest.doorPlug - step);
+  if (nest.doorPlug === target) {
+    world.chronicleEvents.push({
+      type: target ? 'doorsSealed' : 'doorsOpened',
+      colony: colony.id,
+      tick: world.tick,
+    });
+  }
+}
+
 /** Water runs down through air, spreads sideways where it cannot, and seeps away. */
 export function stepFlood(world, colony) {
   const nest = colony.nest;
@@ -113,7 +142,7 @@ export function stepFlood(world, colony) {
   // A founding queen is sealed in. Her door is not open until her first workers dig it out.
   const sealed = colony.stats.emerged === 0 && colony.counts.workers === 0;
   for (const e of nest.entrances) {
-    if (!e.open || sealed) continue;
+    if (!e.open || sealed || doorsShut(nest)) continue;
     const cx = Math.round(e.sx);
     const cy = Math.round(e.sy);
     let wet = 0;

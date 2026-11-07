@@ -20,6 +20,11 @@ const food = (w) => w.colonies[0].stores.dry + w.colonies[0].stores.wet;
 const days = (w) => Math.floor(w.tick / TICKS_PER_DAY);
 const alive = (w) => w.colonies[0].counts.queens > 0;
 const territory = (w) => w.stats.history.at(-1)?.territory ?? 0;
+const SWARM_BEATEN_BELOW = 120;
+const swarmSize = (w) => {
+  const r = w.colonies[1];
+  return r.extinct ? 0 : r.counts.workers + r.counts.soldiers;
+};
 
 /**
  * Goals and deadlines come from BOT.md: a bot played each scenario hands off and with the tools, and
@@ -167,7 +172,7 @@ export const SCENARIOS = [
     id: 'swarm',
     title: 'The swarm',
     blurb:
-      'Army ants have come into the garden. They have no nest and fear nothing, and every few days the whole river of them moves camp. Outlast them.',
+      'Army ants have come into the garden. They have no nest and fear nothing, and every few days the whole river of them moves camp. Outgrow them or beat them back, and there is no shame in shutting the door.',
     setup: {
       start: 'established',
       workers: 220,
@@ -178,12 +183,14 @@ export const SCENARIOS = [
       raidsFrom: 4,
       params: { rivalAggression: 4 },
     },
-    goal: 'Have 190 adults on day 30',
+    goal: 'Have 190 adults on day 30, or beat the swarm back below 120',
     deadline: 30,
-    win: (w) => days(w) >= 30 && adults(w) >= 190 && alive(w),
+    win: (w) =>
+      alive(w) && ((days(w) >= 30 && adults(w) >= 190) || swarmSize(w) < SWARM_BEATEN_BELOW),
     lose: (w) => !alive(w) && adults(w) < 5,
-    progress: (w) => `${adults(w)} adults. 190 needed on day 30`,
-    hint: 'You will lose ants whatever you do. Replace them faster than they die: push up Foraging and Soldiers among new adults, and leave Defence alone.',
+    progress: (w) =>
+      `${adults(w)} of yours, ${swarmSize(w)} of theirs. 190 of yours on day 30, or under 120 of theirs`,
+    hint: 'Push up Foraging and Soldiers among new adults. Seal the doors when a mass of them reaches you, but open again before the larder runs low, because a sealed colony can starve. Once you outnumber them by half, the War menu can finish it.',
   },
 ];
 

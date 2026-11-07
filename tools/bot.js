@@ -30,7 +30,7 @@ for (const t of TOOLS) {
 for (const s of SCENARIOS) {
   for (const strategy of ['idle', 'everything', 'play']) {
     for (let k = 0; k < scenarioSeeds; k++) {
-      jobs.push({ seed: 7100 + k, strategy, scenario: s.id });
+      jobs.push({ seed: 7200 + k, strategy, scenario: s.id });
     }
   }
 }

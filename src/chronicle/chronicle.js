@@ -19,6 +19,7 @@ const LOST_TRAIL_DAYS_WORTH_TELLING = 6;
 const LOSSES_WORTH_TELLING = 15;
 const SIMILAR_WINDOW_DAYS = 3;
 const NO_ROOM_REPEAT_DAYS = 30;
+const DOORS_REPEAT_DAYS = 6;
 const FROZEN_BELOW = 1;
 
 export function createChronicle(rng) {
@@ -288,6 +289,12 @@ const HANDLERS = {
   },
   colonyEnded(world) {
     say(world, 'colonyEnded', { age: Math.floor(world.tick / TICKS_PER_DAY / 40) }, true);
+  },
+  doorsSealed(world) {
+    if (!tooSoon(world, 'doors', DOORS_REPEAT_DAYS)) say(world, 'doorsSealed', {});
+  },
+  doorsOpened(world) {
+    if (!tooSoon(world, 'doorsOpen', DOORS_REPEAT_DAYS)) say(world, 'doorsOpened', {});
   },
   evacuation(world) {
     say(world, 'evacuation', {}, true);

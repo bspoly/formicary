@@ -205,6 +205,16 @@ const T = {
     'The last of them is gone. The colony lived {age} years. The tunnels will stand empty for a while, until the rain finds them.',
     'That is the end of it, after {age} years. Nothing moves in the nest now.',
   ],
+  doorsSealed: [
+    'The last pellet went into place, and the doors are shut. Nothing goes out now, and nothing comes in to eat.',
+    'The doors are plugged with soil. Whatever is out there will have to wait, and so will the larder.',
+    'Sealed in. The colony is living on what it has.',
+  ],
+  doorsOpened: [
+    'The plugs are dug out, and the first foragers are feeling their way back along fading trails.',
+    'The doors are open again. The old trails have gone stale, and it will take a while to find them.',
+    'Daylight in the shaft again. The colony goes back to work.',
+  ],
   evacuation: ['At your urging, the alarm has gone through the nest. Nurses are moving the brood.'],
   entranceMoved: [
     'The diggers broke through to daylight, and the colony has a new door to the {dir}.',

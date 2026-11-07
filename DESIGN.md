@@ -160,6 +160,8 @@ Every tool is a command applied at tick start with full validation. No tool can 
 
 **Lighting.** `src/render/lighting.js` decides how bright the picture is, and only the renderer reads it. At high speed a day lasts under half a second, so true day and night become a full-screen pulse. As the cycle is hidden, rain and frost in the picture also follow the weather more slowly, because they pulse too. The playtest measures flicker from the canvas itself.
 
+**Sealing the doors.** Workers plug every door over about a quarter of a day, and it takes as long to open them. A founding queen with no workers cannot do it. While the doors are shut, foragers can still come home but nobody can leave: an ant with nothing to carry goes back to resting, and one with a load waits at the door, so digging stalls. Raiders find nothing to take, and water stays out. No ant is told what to do. The door is simply shut.
+
 **Scenarios.** Each has a goal, a deadline, a line of live progress, and a hint shown only after a loss. `scenarioOutcome` decides: time running out comes first, then the goal, then the loss condition. Goals are set from `npm run bot`, on seeds kept apart from the ones used to check them.
 
 ## 9. Save format

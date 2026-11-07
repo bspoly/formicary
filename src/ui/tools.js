@@ -91,6 +91,13 @@ const NEST_TOOLS = [
   },
 ];
 
+/** What the player last asked for. A paused game has not applied it yet, but the button should show it. */
+function sealWanted(world) {
+  if (!world) return false;
+  const queued = [...world.commands].reverse().find((k) => k.type === 'sealDoors');
+  return queued ? queued.shut === true : (world.colonies[0].nest?.sealOrder ?? false);
+}
+
 export function buildTools(app) {
   app.refreshTools = () => refresh(app);
   refresh(app);
@@ -191,6 +198,27 @@ function refresh(app) {
         },
       },
       'Evacuate',
+    ),
+    el(
+      'button',
+      {
+        class: sealWanted(app.world) ? 'on' : '',
+        title: 'Plug the doors against raiders and floods. Nothing goes out, and no food comes in.',
+        'data-action': 'seal',
+        on: {
+          click: () => {
+            const shut = !sealWanted(app.world);
+            issue(app.world, { type: 'sealDoors', shut });
+            app.toast(
+              shut
+                ? 'Workers are plugging the doors. Foragers can still get home, but nobody can leave until you open them.'
+                : 'Workers are digging the doors out again.',
+            );
+            refresh(app);
+          },
+        },
+      },
+      sealWanted(app.world) ? 'Open the doors' : 'Seal the doors',
     ),
   );
 }

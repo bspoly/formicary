@@ -619,6 +619,19 @@ try {
   await shot(page, '29-swarm');
   const strip = await page.locator('#goal').textContent();
   if (!strip.includes('Day') || !strip.includes('190')) errors.push(`goal strip said: ${strip}`);
+  // Sealing the doors: the button, the plug, what it looks like, and back again.
+  await page.click('[data-action="seal"]');
+  const label = await page.locator('[data-action="seal"]').textContent();
+  if (!label.includes('Open')) errors.push(`after sealing, the button said: ${label}`);
+  await advance(page, 220);
+  await wait(page, 300);
+  const plug = await page.evaluate(() => window.__formicary.world.colonies[0].nest.doorPlug);
+  if (plug !== 1) errors.push(`the doors did not seal: plug ${plug}`);
+  await shot(page, '38-doors-sealed');
+  await page.click('[data-action="seal"]');
+  await advance(page, 220);
+  const open = await page.evaluate(() => window.__formicary.world.colonies[0].nest.doorPlug);
+  if (open !== 0) errors.push(`the doors did not open: plug ${open}`);
   if (await page.isVisible('[data-tool="food"]'))
     errors.push('Place food is offered in a scenario');
   await page.evaluate(() => {

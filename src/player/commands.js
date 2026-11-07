@@ -314,6 +314,14 @@ function declareWar(world, c) {
   return true;
 }
 
+/** Asks workers to plug the doors, or to dig them out again. See stepDoors: neither happens at once. */
+function sealDoors(world, c) {
+  const nest = world.colonies[0].nest;
+  if (!nest || typeof c.shut !== 'boolean') return false;
+  nest.sealOrder = c.shut;
+  return true;
+}
+
 function evacuate(world) {
   const colony = world.colonies[0];
   if (!colony.nest) return false;
@@ -359,6 +367,7 @@ const HANDLERS = {
   expedition,
   declareWar,
   evacuate,
+  sealDoors,
   counterPest,
 };
 

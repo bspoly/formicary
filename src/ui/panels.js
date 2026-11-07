@@ -141,6 +141,8 @@ function updateLive(app) {
     row('Waste in the nest', fmt(colony.waste)),
     row('Trust in your trails', pct(colony.brushTrust ?? 1)),
   );
+  const plug = colony.nest?.doorPlug ?? 0;
+  if (plug > 0) box.append(row('Doors', plug >= 1 ? 'sealed' : `plugged ${pct(plug)}`));
   const daughters = app.world.colonies.filter((d) => d.parent === 0 && !d.extinct);
   if (daughters.length) {
     const ants = daughters.reduce((sum, d) => sum + d.counts.workers + d.counts.soldiers, 0);

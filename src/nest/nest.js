@@ -75,6 +75,8 @@ export function createNest(world, sx, sy, w = NEST_W, h = NEST_H) {
     surfaceBlock: new Uint8Array(n).fill(1),
     waterTotal: 0,
     cavedIn: 0,
+    sealOrder: false,
+    doorPlug: 0,
   };
   for (let y = 0; y < h; y++) {
     const wobble = valueNoise(seedOffset, y * 0.05, 3) * 6 - 3;

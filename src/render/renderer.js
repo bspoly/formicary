@@ -330,6 +330,14 @@ function drawEntrances(ctx, world, view) {
       ctx.beginPath();
       ctx.arc(x, y, size * 2.4, 0, 6.3);
       ctx.fill();
+      // A plug fills the hole with soil as it is built.
+      const plug = c.nest?.doorPlug ?? 0;
+      if (plug > 0) {
+        ctx.fillStyle = `rgba(104,76,50,${plug})`;
+        ctx.beginPath();
+        ctx.arc(x, y, size * 1.1, 0, 6.3);
+        ctx.fill();
+      }
     }
   }
 }
@@ -573,6 +581,12 @@ function renderNest(r, world) {
   // Grass line.
   ctx.fillStyle = '#4e6a35';
   ctx.fillRect(view.ox, view.oy - view.z * 0.7, nest.w * view.z, view.z * 1.1);
+  if (nest.doorPlug > 0) {
+    ctx.fillStyle = `rgba(104,76,50,${nest.doorPlug})`;
+    for (const e of nest.entrances) {
+      if (e.open) ctx.fillRect(view.ox + (e.nx % nest.w) * view.z, view.oy, view.z, view.z * 2);
+    }
+  }
   ctx.strokeStyle = '#5c7d3d';
   ctx.lineWidth = Math.max(1, view.z * 0.14);
   ctx.beginPath();

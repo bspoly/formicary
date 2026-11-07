@@ -36,6 +36,7 @@ Everything you do is a suggestion. The colony decides how far to follow it.
 | War target | Sends a party, for a few days, against a rival. |
 | Nuptial flight | Makes the colony favour winged young, and tells any that are ready to go on the next fair day. |
 | Evacuate | Raises the alarm and sets nurses carrying brood to the highest room. |
+| Seal the doors | Workers plug the doors, which takes a while. Raiders find nothing to take and floods stay out, but nobody leaves and no food comes in, so a colony that stays shut starves. |
 | Counter a pest | Clears small pests outright, and only hurts large ones. |
 | New entrance | Diggers cut a new way out. Only then does it open. |
 | Move the brood | Makes a room the favoured nursery. Nurses carry the brood there, one at a time. |
@@ -90,6 +91,7 @@ Each of these is a rule an ant follows, not a behaviour that was written down. S
 - **A well-fed queen lays more.** A queen's output follows how well the workers feed her, so a colony that gathers more also grows faster.
 - **Foraging range.** Foragers from a big colony go further, as they do in real colonies, and pay for it in longer trips.
 - **Supercolonies.** Daughters of a nuptial flight smell like home, so they do not fight their parent or each other, and you cannot declare war on them. Real invasive ants spread this way, when nestmate recognition stops marking a border.
+- **Plugging the doors.** Many ants block their nest entrances when army ants raid (LaMon and Topoff, 1981). It keeps raiders out, and it stops all foraging until the doors are dug out again.
 - **Army ant bivouacs.** Army ants have no nest. The colony hangs together as a living camp, and every few days all of it moves on.
 - **Tandem running** (Franks and Richardson, 2006). In small colonies, where trails are too faint to work, one ant leads another, and waits when she falls behind.
 

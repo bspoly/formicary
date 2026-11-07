@@ -8,7 +8,7 @@ import { stepCampaign } from '../player/campaign.js';
 import { stepChronicle } from '../chronicle/chronicle.js';
 import { stepColonyNeeds, updateCounts } from '../colony/demographics.js';
 import { NEED_INTERVAL, PHEROMONE_INTERVAL, TICKS_PER_DAY } from '../data/constants.js';
-import { dailyNest, stepClimate, stepFlood } from '../nest/climate.js';
+import { dailyNest, stepClimate, stepDoors, stepFlood } from '../nest/climate.js';
 import { rebuildNav } from '../nest/nest.js';
 import { stepField } from '../pheromone/field.js';
 import { rateOf, stepSurfaceFields } from '../pheromone/fields.js';
@@ -62,6 +62,7 @@ export function stepWorld(world) {
     stepBrood(world);
     if (player.nest) {
       stepClimate(world, player);
+      stepDoors(world, player);
       stepFlood(world, player);
       dailyNest(world, player);
     }

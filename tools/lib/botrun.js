@@ -45,6 +45,11 @@ const BIAS_STORM = 0.3;
 const BIAS_WINTER_DIG = 0.2;
 const DOOR_SEARCH = 34;
 const DOOR_MARGIN = 8;
+const SEAL_REACH = 35;
+const SEAL_MASS = 15;
+const SEAL_START_FOOD = 1;
+const SEAL_STAY_FOOD = 0.6;
+const WAR_ON_THE_SWARM = 1.5;
 const WAR_WHEN_STRONGER = 1.2;
 const EXPEDITION_EVERY = 600;
 const EXPEDITION_REACH = 100;
@@ -162,6 +167,22 @@ function moveDoorUphill(world) {
   if (best) issue(world, { type: 'moveEntrance', x: best.x, y: best.y });
 }
 
+/** Shuts the doors when a mass of enemies is at them, while the larder can stand it. */
+function sealAgainstTheMass(world) {
+  const colony = world.colonies[0];
+  const home = colony.entrances[0];
+  const A = world.ants;
+  let near = 0;
+  for (let i = 0; i < A.top; i++) {
+    if (!A.alive[i] || A.colony[i] === 0 || A.layer[i] !== 0) continue;
+    if (Math.hypot(A.x[i] - home.x, A.y[i] - home.y) < SEAL_REACH) near++;
+  }
+  const larder = foodOf(colony) / Math.max(1, adultsOf(colony));
+  // It takes more food to shut them than to keep them shut, so the doors do not flap.
+  const needed = colony.nest.sealOrder ? SEAL_STAY_FOOD : SEAL_START_FOOD;
+  issue(world, { type: 'sealDoors', shut: near >= SEAL_MASS && larder > needed });
+}
+
 /** On top of the general habits, what an attentive player would do about this particular scenario. */
 function playScenario(world) {
   const colony = world.colonies[0];
@@ -172,6 +193,13 @@ function playScenario(world) {
     // Sending guards to the door only feeds the fight. Soldiers and a full larder win it.
     issue(world, { type: 'policy', task: T_GUARD, value: 1 });
     issue(world, { type: 'policy', soldierBias: SOLDIERS_AGAINST_RAIDERS });
+  }
+  if (id === 'swarm') {
+    sealAgainstTheMass(world);
+    const swarm = world.colonies[1];
+    if (!swarm.extinct && !colony.raid && adultsOf(colony) > adultsOf(swarm) * WAR_ON_THE_SWARM) {
+      issue(world, { type: 'declareWar', target: swarm.id });
+    }
   }
   if (id === 'flood') {
     moveDoorUphill(world);

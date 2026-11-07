@@ -381,6 +381,11 @@
   var days = (w) => Math.floor(w.tick / TICKS_PER_DAY);
   var alive = (w) => w.colonies[0].counts.queens > 0;
   var territory = (w) => w.stats.history.at(-1)?.territory ?? 0;
+  var SWARM_BEATEN_BELOW = 120;
+  var swarmSize = (w) => {
+    const r = w.colonies[1];
+    return r.extinct ? 0 : r.counts.workers + r.counts.soldiers;
+  };
   var SCENARIOS = [
     {
       id: "foundress",
@@ -510,7 +515,7 @@
     {
       id: "swarm",
       title: "The swarm",
-      blurb: "Army ants have come into the garden. They have no nest and fear nothing, and every few days the whole river of them moves camp. Outlast them.",
+      blurb: "Army ants have come into the garden. They have no nest and fear nothing, and every few days the whole river of them moves camp. Outgrow them or beat them back, and there is no shame in shutting the door.",
       setup: {
         start: "established",
         workers: 220,
@@ -521,12 +526,12 @@
         raidsFrom: 4,
         params: { rivalAggression: 4 }
       },
-      goal: "Have 190 adults on day 30",
+      goal: "Have 190 adults on day 30, or beat the swarm back below 120",
       deadline: 30,
-      win: (w) => days(w) >= 30 && adults(w) >= 190 && alive(w),
+      win: (w) => alive(w) && (days(w) >= 30 && adults(w) >= 190 || swarmSize(w) < SWARM_BEATEN_BELOW),
       lose: (w) => !alive(w) && adults(w) < 5,
-      progress: (w) => `${adults(w)} adults. 190 needed on day 30`,
-      hint: "You will lose ants whatever you do. Replace them faster than they die: push up Foraging and Soldiers among new adults, and leave Defence alone."
+      progress: (w) => `${adults(w)} of yours, ${swarmSize(w)} of theirs. 190 of yours on day 30, or under 120 of theirs`,
+      hint: "Push up Foraging and Soldiers among new adults. Seal the doors when a mass of them reaches you, but open again before the larder runs low, because a sealed colony can starve. Once you outnumber them by half, the War menu can finish it."
     }
   ];
   function scenarioOutcome(sc, w) {
@@ -1290,7 +1295,9 @@
       fields: createNestFields(w, h),
       surfaceBlock: new Uint8Array(n).fill(1),
       waterTotal: 0,
-      cavedIn: 0
+      cavedIn: 0,
+      sealOrder: false,
+      doorPlug: 0
     };
     for (let y = 0; y < h; y++) {
       const wobble = valueNoise(seedOffset, y * 0.05, 3) * 6 - 3;
@@ -2442,6 +2449,12 @@
     world.chronicleEvents.push({ type: "warDeclared", target: target.id, tick: world.tick });
     return true;
   }
+  function sealDoors(world, c) {
+    const nest = world.colonies[0].nest;
+    if (!nest || typeof c.shut !== "boolean") return false;
+    nest.sealOrder = c.shut;
+    return true;
+  }
   function evacuate(world) {
     const colony = world.colonies[0];
     if (!colony.nest) return false;
@@ -2484,6 +2497,7 @@
     expedition,
     declareWar,
     evacuate,
+    sealDoors,
     counterPest
   };
   function applyCommands(world) {
@@ -3388,6 +3402,451 @@
     return best;
   }
 
+  // src/surface/weather.js
+  var SEASON_MEAN = 14;
+  var SEASON_AMPLITUDE = 11;
+  var PEAK_FRACTION = 0.38;
+  var DIURNAL_AMPLITUDE = 4;
+  var SEA_LEVEL_BASE = 0.2;
+  var RAIN_LEVEL_GAIN = 0.1;
+  var ACCUM_MAX = 4;
+  var ACCUM_DRAIN_PER_DAY = 0.35;
+  var WATER_UPDATE = 30;
+  var KINDS = [
+    { id: "clear", w: [5, 7, 4, 4], rain: 0, wind: 0.15, dT: 1 },
+    { id: "cloudy", w: [3, 2, 4, 4], rain: 0, wind: 0.25, dT: -1 },
+    { id: "rain", w: [2.5, 1, 2.8, 1.5], rain: 0.55, wind: 0.35, dT: -2 },
+    { id: "storm", w: [0.6, 0.5, 0.8, 0.2], rain: 1, wind: 0.9, dT: -3 },
+    { id: "windy", w: [1, 0.6, 1.4, 1.2], rain: 0, wind: 1, dT: -1 },
+    { id: "heatwave", w: [0, 1, 0, 0], rain: 0, wind: 0.1, dT: 7 },
+    { id: "coldsnap", w: [0.4, 0, 0.5, 1.2], rain: 0, wind: 0.4, dT: -8 },
+    { id: "drought", w: [0, 0.6, 0.2, 0], rain: 0, wind: 0.2, dT: 3 }
+  ];
+  function createWeather() {
+    return {
+      kind: "clear",
+      temp: 10,
+      meanTemp: 10,
+      rain: 0,
+      rainTarget: 0,
+      windX: 0,
+      windY: 0,
+      windTargetX: 0,
+      windTargetY: 0,
+      dT: 0,
+      accum: 0.6,
+      waterLevel: 0,
+      extraWater: 0
+    };
+  }
+  function seasonalMean(world, frac) {
+    const severity = world.params.winterSeverity;
+    const wave = Math.cos((frac - PEAK_FRACTION) * 2 * Math.PI);
+    const amp = wave < 0 ? SEASON_AMPLITUDE * severity : SEASON_AMPLITUDE;
+    return SEASON_MEAN + amp * wave;
+  }
+  function chooseWeather(world) {
+    const w = world.weather;
+    const season = seasonOf(world.tick);
+    const rainFreq = world.params.rainFrequency;
+    const kind = pickWeighted(
+      world.rng,
+      KINDS,
+      (k) => k.rain > 0 ? k.w[season] * rainFreq : k.w[season]
+    );
+    w.kind = kind.id;
+    w.rainTarget = kind.rain;
+    w.dT = kind.dT;
+    const a = rand(world.rng) * 2 * Math.PI;
+    w.windTargetX = Math.cos(a) * kind.wind;
+    w.windTargetY = Math.sin(a) * kind.wind;
+    if (kind.id !== "clear" && kind.id !== "cloudy") {
+      world.chronicleEvents.push({ type: "weather", kind: kind.id, tick: world.tick });
+    }
+  }
+  function updateWaterMap(world) {
+    const s = world.surface;
+    const level = SEA_LEVEL_BASE + RAIN_LEVEL_GAIN * world.weather.accum + world.weather.extraWater;
+    world.weather.waterLevel = level;
+    const n = s.w * s.h;
+    const { elevation, water, block, bridge } = s;
+    for (let i = 0; i < n; i++) {
+      const below = elevation[i] < level;
+      const wet = below ? 1 : 0;
+      if (water[i] !== wet) {
+        water[i] = wet;
+        if (wet && bridge[i] === -1) block[i] |= BLOCK_WATER;
+        else block[i] &= ~BLOCK_WATER;
+      }
+    }
+    for (const h of s.hose) paintHose(s, h);
+  }
+  function paintHose(s, h) {
+    const r = h.r;
+    for (let y = Math.max(0, Math.floor(h.y - r)); y <= Math.min(s.h - 1, Math.ceil(h.y + r)); y++) {
+      for (let x = Math.max(0, Math.floor(h.x - r)); x <= Math.min(s.w - 1, Math.ceil(h.x + r)); x++) {
+        const dx = x - h.x;
+        const dy = y - h.y;
+        if (dx * dx + dy * dy > r * r) continue;
+        const i = y * s.w + x;
+        s.water[i] = 1;
+        if (s.bridge[i] === -1) s.block[i] |= BLOCK_WATER;
+      }
+    }
+  }
+  function stepWeather(world) {
+    const w = world.weather;
+    const tick = world.tick;
+    if (tick % TICKS_PER_DAY === 1) chooseWeather(world);
+    w.rain += (w.rainTarget - w.rain) * 0.01;
+    if (w.rain < 1e-3) w.rain = 0;
+    w.windX += (w.windTargetX - w.windX) * 0.01;
+    w.windY += (w.windTargetY - w.windY) * 0.01;
+    if (tick % WATER_UPDATE === 0) {
+      const dt = WATER_UPDATE / TICKS_PER_DAY;
+      w.accum = Math.min(ACCUM_MAX, w.accum + w.rain * 1.5 * dt - ACCUM_DRAIN_PER_DAY * dt);
+      if (w.kind === "drought") w.accum -= ACCUM_DRAIN_PER_DAY * dt;
+      if (w.accum < 0) w.accum = 0;
+      const s = world.surface;
+      s.moisture = Math.min(1, s.moisture * 0.99 + w.rain * 0.03);
+      for (let k = s.hose.length - 1; k >= 0; k--) if (s.hose[k].until < tick) s.hose.splice(k, 1);
+      updateWaterMap(world);
+      const diurnal = Math.cos((dayFraction(tick) - 0.5) * 2 * Math.PI);
+      w.meanTemp = seasonalMean(world, yearFraction(tick)) + w.dT;
+      w.temp = w.meanTemp + diurnal * DIURNAL_AMPLITUDE;
+      const speedFromTemp = (w.temp - 2) / 14;
+      world.activity = speedFromTemp < 0.3 ? 0.3 : speedFromTemp > 1 ? 1 : speedFromTemp;
+    }
+  }
+
+  // src/nest/climate.js
+  var CLIMATE_PERIOD = 60;
+  var TRAFFIC_FADE = 0.97;
+  var PLUG_TICKS = 150;
+  var PLUG_FULL_HANDS = 12;
+  var CAVE_ALARM = 10;
+  var QUEEN_ROOF_WOUND = 0.3;
+  var THERMAL_DEPTH = 28;
+  var SOIL_WARMTH = 5;
+  var ANT_HEAT = 0.4;
+  var VENT_RADIUS = 10;
+  var VENT_COOL = 0.15;
+  var MOIST_DRY_RATE = 2e-3;
+  var WATER_PERIOD = 6;
+  var WATER_FLOW = 0.5;
+  var WATER_DRAIN = 4e-3;
+  var WATER_MIN = 0.02;
+  var ENTRANCE_FLOOD_RADIUS = 2;
+  var CAVE_SPAN_REFERENCE = 12;
+  var CAVE_FALL_FRACTION = 0.1;
+  var MIN_CAVE_SPAN = 6;
+  function soilTemperature(world, depth) {
+    const frac = yearFraction(world.tick);
+    const lag = depth / THERMAL_DEPTH;
+    const mean = seasonalMean(world, frac - lag * (1 / (2 * Math.PI)));
+    const annual = (seasonalMean(world, PEAK_FRACTION + 0.25) + seasonalMean(world, PEAK_FRACTION - 0.25)) * 0.5;
+    return annual + SOIL_WARMTH + (mean - annual) * Math.exp(-lag);
+  }
+  function stepClimate(world, colony) {
+    const nest = colony.nest;
+    if (world.tick % CLIMATE_PERIOD !== 0) return;
+    const { w, h, temp, hum, moist, soil, traffic } = nest;
+    const rain = world.weather.rain;
+    for (let i = 0; i < traffic.length; i++) traffic[i] *= TRAFFIC_FADE;
+    const profile = new Float32Array(h);
+    for (let y = 0; y < h; y++) profile[y] = soilTemperature(world, y);
+    const rainIn = rain * world.params.moistureGain * CLIMATE_PERIOD / TICKS_PER_DAY;
+    for (let y = 0; y < h; y++) {
+      const row = y * w;
+      const soak = rainIn * Math.exp(-y / 18);
+      const t = profile[y];
+      for (let x = 0; x < w; x++) {
+        const i = row + x;
+        temp[i] = t;
+        const m = moist[i] + soak - MOIST_DRY_RATE * (moist[i] - 0.15 - y / h * 0.55);
+        moist[i] = m < 0 ? 0 : m > 1 ? 1 : m;
+        if (soil[i] === SOIL_AIR) hum[i] = hum[i] + (moist[i] * 0.9 + 0.1 - hum[i]) * 0.2;
+      }
+    }
+    for (const v of nest.vents) {
+      const surfaceTemp = world.weather.temp;
+      for (let y = 0; y < Math.min(h, VENT_RADIUS * 3); y++) {
+        for (let x = Math.max(0, v.x - VENT_RADIUS); x < Math.min(w, v.x + VENT_RADIUS); x++) {
+          const i = y * w + x;
+          temp[i] += (surfaceTemp - temp[i]) * VENT_COOL;
+          hum[i] *= 0.92;
+        }
+      }
+    }
+    let sum = 0;
+    let cells = 0;
+    const adults2 = colony.counts.workers + colony.counts.soldiers;
+    for (const c of nest.chambers) {
+      if (c.state !== "ready" || !c.dug) continue;
+      const occupancy = Math.min(1, adults2 / (nest.chambers.length * 40 + 1));
+      const warmth = ANT_HEAT * occupancy * 8;
+      for (const cell of c.cells) {
+        if (soil[cell] === SOIL_AIR) {
+          temp[cell] += warmth;
+          sum += temp[cell];
+          cells++;
+        }
+      }
+      c.temp = temp[c.cells[0]];
+      c.hum = hum[c.cells[0]];
+    }
+    colony.nestTemp = cells ? sum / cells : profile[Math.min(h - 1, 20)];
+  }
+  var doorsShut = (nest) => nest.doorPlug >= 1;
+  function stepDoors(world, colony) {
+    const nest = colony.nest;
+    const target = nest.sealOrder ? 1 : 0;
+    if (nest.doorPlug === target) return;
+    const hands = Math.min(1, colony.counts.workers / PLUG_FULL_HANDS);
+    const step = hands / PLUG_TICKS;
+    nest.doorPlug = nest.doorPlug < target ? Math.min(target, nest.doorPlug + step) : Math.max(target, nest.doorPlug - step);
+    if (nest.doorPlug === target) {
+      world.chronicleEvents.push({
+        type: target ? "doorsSealed" : "doorsOpened",
+        colony: colony.id,
+        tick: world.tick
+      });
+    }
+  }
+  function stepFlood(world, colony) {
+    const nest = colony.nest;
+    const s = world.surface;
+    const { w, h, soil, water } = nest;
+    const rate = world.params.floodRate;
+    let inflow = false;
+    const sealed = colony.stats.emerged === 0 && colony.counts.workers === 0;
+    for (const e of nest.entrances) {
+      if (!e.open || sealed || doorsShut(nest)) continue;
+      const cx = Math.round(e.sx);
+      const cy = Math.round(e.sy);
+      let wet = 0;
+      for (let y = cy - ENTRANCE_FLOOD_RADIUS; y <= cy + ENTRANCE_FLOOD_RADIUS; y++) {
+        for (let x = cx - ENTRANCE_FLOOD_RADIUS; x <= cx + ENTRANCE_FLOOD_RADIUS; x++) {
+          if (x >= 0 && y >= 0 && x < s.w && y < s.h && s.water[y * s.w + x] > 0) wet = 1;
+        }
+      }
+      if (wet) {
+        water[e.nx] = Math.min(1, water[e.nx] + rate);
+        inflow = true;
+      }
+    }
+    const active = inflow || nest.waterTotal > WATER_MIN;
+    if (!active || world.tick % WATER_PERIOD !== 0) {
+      return;
+    }
+    if (inflow && !nest.floodActive) {
+      nest.floodActive = true;
+      world.chronicleEvents.push({ type: "floodStart", colony: colony.id, tick: world.tick });
+      colony.alarm = 1;
+      deposit(nest.fields.alarm, nest.entrances[0].nx % w, 1, CAVE_ALARM);
+    }
+    let total = 0;
+    for (let y = h - 2; y >= 0; y--) {
+      const row = y * w;
+      for (let x = 0; x < w; x++) {
+        const i = row + x;
+        let v = water[i];
+        if (v <= 0) continue;
+        if (soil[i] !== SOIL_AIR) {
+          water[i] = 0;
+          continue;
+        }
+        const below = i + w;
+        if (soil[below] === SOIL_AIR && water[below] < 1) {
+          const move = Math.min(v, 1 - water[below]) * WATER_FLOW;
+          water[below] += move;
+          v -= move;
+        }
+        const spread = v * 0.12;
+        if (x > 0 && soil[i - 1] === SOIL_AIR && water[i - 1] < v) {
+          water[i - 1] += spread;
+          v -= spread;
+        }
+        if (x < w - 1 && soil[i + 1] === SOIL_AIR && water[i + 1] < v) {
+          water[i + 1] += spread;
+          v -= spread;
+        }
+        v -= WATER_DRAIN;
+        water[i] = v < WATER_MIN ? 0 : v;
+        total += water[i];
+      }
+    }
+    nest.waterTotal = total;
+    if (total <= WATER_MIN && nest.floodActive) {
+      nest.floodActive = false;
+      world.chronicleEvents.push({ type: "floodEnd", colony: colony.id, tick: world.tick });
+    }
+  }
+  function queenScramblesClear(world, nest, i, chamber, filled) {
+    const A = world.ants;
+    const cx = A.x[i];
+    const cy = A.y[i];
+    let best = -1;
+    let bestD = Infinity;
+    for (const cell of chamber.cells) {
+      if (nest.soil[cell] !== SOIL_AIR || filled.has(cell)) continue;
+      const d = Math.hypot(cell % nest.w + 0.5 - cx, Math.floor(cell / nest.w) + 0.5 - cy);
+      if (d < bestD) {
+        bestD = d;
+        best = cell;
+      }
+    }
+    if (best < 0) return false;
+    A.x[i] = best % nest.w + 0.5;
+    A.y[i] = Math.floor(best / nest.w) + 0.5;
+    A.health[i] -= A.maxHealth[i] * QUEEN_ROOF_WOUND;
+    return A.health[i] > 0;
+  }
+  function crushContents(world, colony, filled, roofOf = null) {
+    const nest = colony.nest;
+    const A = world.ants;
+    const set = new Set(filled);
+    let deaths = 0;
+    for (let i = 0; i < A.top; i++) {
+      if (!A.alive[i] || A.layer[i] !== LAYER_NEST || A.colony[i] !== colony.id) continue;
+      if (set.has((A.y[i] | 0) * nest.w + (A.x[i] | 0))) {
+        if (roofOf && A.caste[i] === QUEEN && queenScramblesClear(world, nest, i, roofOf, set)) {
+          continue;
+        }
+        killAnt(world, i, D_CAVE);
+        deaths++;
+      }
+    }
+    const b = world.brood;
+    for (let i = 0; i < b.top; i++) {
+      if (!b.alive[i]) continue;
+      if (set.has((b.y[i] | 0) * nest.w + (b.x[i] | 0))) {
+        freeBrood(b, i);
+        colony.stats.broodLost++;
+        deaths++;
+      }
+    }
+    return deaths;
+  }
+  function caveInChance(world, nest, chamber) {
+    const roofCell = (chamber.cy - chamber.ry - 1) * nest.w + chamber.cx;
+    const soilType = nest.soil[roofCell];
+    const strength = SOIL_STRENGTH[soilType] || 0.5;
+    const moisture = nest.moist[roofCell];
+    const span = chamber.rx / CAVE_SPAN_REFERENCE;
+    return world.params.caveInRisk * span * span * (1 + moisture * 2) * (1 / strength);
+  }
+  function isRoofCell(nest, chamber, cell) {
+    const w = nest.w;
+    if (cell < w || nest.soil[cell - w] === SOIL_AIR) return false;
+    for (const n of [cell - 1, cell + 1, cell + w]) {
+      if (nest.soil[n] === SOIL_AIR && nest.chamberId[n] !== chamber.id) return false;
+    }
+    return true;
+  }
+  function checkCaveIns(world, colony) {
+    const nest = colony.nest;
+    for (const c of nest.chambers) {
+      if (c.state !== "ready" || c.type === CH_ENTRANCE || c.rx < MIN_CAVE_SPAN) continue;
+      if (rand(world.rng) >= caveInChance(world, nest, c)) continue;
+      const air = c.cells.filter((cell) => nest.soil[cell] === SOIL_AIR);
+      const roof = air.filter((cell) => isRoofCell(nest, c, cell)).sort((a, b) => a - b);
+      if (!roof.length) continue;
+      const fall = Math.max(1, Math.floor(air.length * CAVE_FALL_FRACTION));
+      const filled = roof.slice(0, fall);
+      const deaths = crushContents(world, colony, filled, c);
+      for (const cell of filled) fillCell(nest, cell);
+      deposit(nest.fields.alarm, c.cx, c.cy, CAVE_ALARM);
+      c.dug = Math.max(0, c.dug - filled.length);
+      world.chronicleEvents.push({
+        type: "caveIn",
+        colony: colony.id,
+        chamberType: c.type,
+        x: c.cx,
+        y: c.cy,
+        deaths,
+        tick: world.tick
+      });
+      planRepair(world, nest, c, filled);
+      enforceConnectivity(world, colony);
+    }
+  }
+  function planRepair(world, nest, c, filled) {
+    let site = nest.sites.find((s) => s.chamberId === c.id);
+    if (!site) {
+      site = { chamberId: c.id, remaining: 0 };
+      nest.sites.push(site);
+    }
+    for (const cell of filled) {
+      if (nest.plan[cell] === 0) {
+        nest.plan[cell] = c.id;
+        site.remaining++;
+      }
+    }
+    nest.dirty = true;
+  }
+  function collapseChamber(world, colony, c) {
+    const nest = colony.nest;
+    c.state = "collapsed";
+    const air = c.cells.filter((cell) => nest.soil[cell] === SOIL_AIR);
+    crushContents(world, colony, air);
+    for (const cell of air) fillCell(nest, cell);
+    c.dug = 0;
+    cancelSite(nest, c.id);
+    world.chronicleEvents.push({
+      type: "chamberLost",
+      colony: colony.id,
+      chamberType: c.type,
+      tick: world.tick
+    });
+  }
+  function enforceConnectivity(world, colony) {
+    const nest = colony.nest;
+    const { w, h, soil } = nest;
+    const reach = new Uint8Array(w * h);
+    const stack = [];
+    for (const e of nest.entrances) {
+      if (e.open && soil[e.nx] === SOIL_AIR) {
+        reach[e.nx] = 1;
+        stack.push(e.nx);
+      }
+    }
+    while (stack.length) {
+      const c = stack.pop();
+      const x = c % w;
+      const y = Math.floor(c / w);
+      if (x > 0 && soil[c - 1] === SOIL_AIR && !reach[c - 1]) reach[c - 1] = 1, stack.push(c - 1);
+      if (x < w - 1 && soil[c + 1] === SOIL_AIR && !reach[c + 1])
+        reach[c + 1] = 1, stack.push(c + 1);
+      if (y > 0 && soil[c - w] === SOIL_AIR && !reach[c - w]) reach[c - w] = 1, stack.push(c - w);
+      if (y < h - 1 && soil[c + w] === SOIL_AIR && !reach[c + w])
+        reach[c + w] = 1, stack.push(c + w);
+    }
+    for (const c of nest.chambers) {
+      if (c.state !== "ready") continue;
+      const air = c.cells.filter((cell) => soil[cell] === SOIL_AIR);
+      if (air.length && !air.some((cell) => reach[cell])) collapseChamber(world, colony, c);
+      else if (!air.length && c.type !== 9) c.state = "collapsed";
+    }
+    const A = world.ants;
+    for (let i = 0; i < A.top; i++) {
+      if (!A.alive[i] || A.layer[i] !== LAYER_NEST || A.colony[i] !== colony.id) continue;
+      if (!reach[(A.y[i] | 0) * w + (A.x[i] | 0)]) killAnt(world, i, D_ENTOMB);
+    }
+    const b = world.brood;
+    for (let i = 0; i < b.top; i++) {
+      if (b.alive[i] && !reach[(b.y[i] | 0) * w + (b.x[i] | 0)]) {
+        freeBrood(b, i);
+        colony.stats.broodLost++;
+      }
+    }
+    nest.dirty = true;
+  }
+  function dailyNest(world, colony) {
+    if (world.tick % TICKS_PER_DAY !== 7 || colony.ended) return;
+    checkCaveIns(world, colony);
+  }
+
   // src/ants/recruitment.js
   var REPORT_SLOTS = 16;
   var REPORT_LIFETIME = 900;
@@ -3490,6 +3949,7 @@
   var EAT_TO = 0.85;
   var WANDER_PERIOD = 25;
   var WANDER_STEP = 0.5;
+  var DOOR_SHUT_REST = 40;
   var SPREAD_STEP_A = 0.7548776662;
   var SPREAD_STEP_B = 0.569840291;
   var SETTLE_PERIOD = 6;
@@ -4069,6 +4529,11 @@
   function exitNest(world, i, state) {
     const A = world.ants;
     const colony = world.colonies[A.colony[i]];
+    if (doorsShut(colony.nest)) {
+      if (A.loadType[i] === L_NONE) rest(world, i, DOOR_SHUT_REST);
+      else if (A.crop[i] < HUNGRY) eatFromStore(world, i);
+      return;
+    }
     const here = A.x[i] | 0;
     let best = colony.nest.entrances[0];
     for (const e of colony.nest.entrances) {
@@ -5534,123 +5999,6 @@
     if (world.tick % TICKS_PER_DAY === 2) dailySpawn(world);
   }
 
-  // src/surface/weather.js
-  var SEASON_MEAN = 14;
-  var SEASON_AMPLITUDE = 11;
-  var PEAK_FRACTION = 0.38;
-  var DIURNAL_AMPLITUDE = 4;
-  var SEA_LEVEL_BASE = 0.2;
-  var RAIN_LEVEL_GAIN = 0.1;
-  var ACCUM_MAX = 4;
-  var ACCUM_DRAIN_PER_DAY = 0.35;
-  var WATER_UPDATE = 30;
-  var KINDS = [
-    { id: "clear", w: [5, 7, 4, 4], rain: 0, wind: 0.15, dT: 1 },
-    { id: "cloudy", w: [3, 2, 4, 4], rain: 0, wind: 0.25, dT: -1 },
-    { id: "rain", w: [2.5, 1, 2.8, 1.5], rain: 0.55, wind: 0.35, dT: -2 },
-    { id: "storm", w: [0.6, 0.5, 0.8, 0.2], rain: 1, wind: 0.9, dT: -3 },
-    { id: "windy", w: [1, 0.6, 1.4, 1.2], rain: 0, wind: 1, dT: -1 },
-    { id: "heatwave", w: [0, 1, 0, 0], rain: 0, wind: 0.1, dT: 7 },
-    { id: "coldsnap", w: [0.4, 0, 0.5, 1.2], rain: 0, wind: 0.4, dT: -8 },
-    { id: "drought", w: [0, 0.6, 0.2, 0], rain: 0, wind: 0.2, dT: 3 }
-  ];
-  function createWeather() {
-    return {
-      kind: "clear",
-      temp: 10,
-      meanTemp: 10,
-      rain: 0,
-      rainTarget: 0,
-      windX: 0,
-      windY: 0,
-      windTargetX: 0,
-      windTargetY: 0,
-      dT: 0,
-      accum: 0.6,
-      waterLevel: 0,
-      extraWater: 0
-    };
-  }
-  function seasonalMean(world, frac) {
-    const severity = world.params.winterSeverity;
-    const wave = Math.cos((frac - PEAK_FRACTION) * 2 * Math.PI);
-    const amp = wave < 0 ? SEASON_AMPLITUDE * severity : SEASON_AMPLITUDE;
-    return SEASON_MEAN + amp * wave;
-  }
-  function chooseWeather(world) {
-    const w = world.weather;
-    const season = seasonOf(world.tick);
-    const rainFreq = world.params.rainFrequency;
-    const kind = pickWeighted(
-      world.rng,
-      KINDS,
-      (k) => k.rain > 0 ? k.w[season] * rainFreq : k.w[season]
-    );
-    w.kind = kind.id;
-    w.rainTarget = kind.rain;
-    w.dT = kind.dT;
-    const a = rand(world.rng) * 2 * Math.PI;
-    w.windTargetX = Math.cos(a) * kind.wind;
-    w.windTargetY = Math.sin(a) * kind.wind;
-    if (kind.id !== "clear" && kind.id !== "cloudy") {
-      world.chronicleEvents.push({ type: "weather", kind: kind.id, tick: world.tick });
-    }
-  }
-  function updateWaterMap(world) {
-    const s = world.surface;
-    const level = SEA_LEVEL_BASE + RAIN_LEVEL_GAIN * world.weather.accum + world.weather.extraWater;
-    world.weather.waterLevel = level;
-    const n = s.w * s.h;
-    const { elevation, water, block, bridge } = s;
-    for (let i = 0; i < n; i++) {
-      const below = elevation[i] < level;
-      const wet = below ? 1 : 0;
-      if (water[i] !== wet) {
-        water[i] = wet;
-        if (wet && bridge[i] === -1) block[i] |= BLOCK_WATER;
-        else block[i] &= ~BLOCK_WATER;
-      }
-    }
-    for (const h of s.hose) paintHose(s, h);
-  }
-  function paintHose(s, h) {
-    const r = h.r;
-    for (let y = Math.max(0, Math.floor(h.y - r)); y <= Math.min(s.h - 1, Math.ceil(h.y + r)); y++) {
-      for (let x = Math.max(0, Math.floor(h.x - r)); x <= Math.min(s.w - 1, Math.ceil(h.x + r)); x++) {
-        const dx = x - h.x;
-        const dy = y - h.y;
-        if (dx * dx + dy * dy > r * r) continue;
-        const i = y * s.w + x;
-        s.water[i] = 1;
-        if (s.bridge[i] === -1) s.block[i] |= BLOCK_WATER;
-      }
-    }
-  }
-  function stepWeather(world) {
-    const w = world.weather;
-    const tick = world.tick;
-    if (tick % TICKS_PER_DAY === 1) chooseWeather(world);
-    w.rain += (w.rainTarget - w.rain) * 0.01;
-    if (w.rain < 1e-3) w.rain = 0;
-    w.windX += (w.windTargetX - w.windX) * 0.01;
-    w.windY += (w.windTargetY - w.windY) * 0.01;
-    if (tick % WATER_UPDATE === 0) {
-      const dt = WATER_UPDATE / TICKS_PER_DAY;
-      w.accum = Math.min(ACCUM_MAX, w.accum + w.rain * 1.5 * dt - ACCUM_DRAIN_PER_DAY * dt);
-      if (w.kind === "drought") w.accum -= ACCUM_DRAIN_PER_DAY * dt;
-      if (w.accum < 0) w.accum = 0;
-      const s = world.surface;
-      s.moisture = Math.min(1, s.moisture * 0.99 + w.rain * 0.03);
-      for (let k = s.hose.length - 1; k >= 0; k--) if (s.hose[k].until < tick) s.hose.splice(k, 1);
-      updateWaterMap(world);
-      const diurnal = Math.cos((dayFraction(tick) - 0.5) * 2 * Math.PI);
-      w.meanTemp = seasonalMean(world, yearFraction(tick)) + w.dT;
-      w.temp = w.meanTemp + diurnal * DIURNAL_AMPLITUDE;
-      const speedFromTemp = (w.temp - 2) / 14;
-      world.activity = speedFromTemp < 0.3 ? 0.3 : speedFromTemp > 1 ? 1 : speedFromTemp;
-    }
-  }
-
   // src/sim/stats.js
   var HISTORY_LIMIT = 4e3;
   var TERRITORY_THRESHOLD = 0.5;
@@ -5936,6 +6284,16 @@
       "The last of them is gone. The colony lived {age} years. The tunnels will stand empty for a while, until the rain finds them.",
       "That is the end of it, after {age} years. Nothing moves in the nest now."
     ],
+    doorsSealed: [
+      "The last pellet went into place, and the doors are shut. Nothing goes out now, and nothing comes in to eat.",
+      "The doors are plugged with soil. Whatever is out there will have to wait, and so will the larder.",
+      "Sealed in. The colony is living on what it has."
+    ],
+    doorsOpened: [
+      "The plugs are dug out, and the first foragers are feeling their way back along fading trails.",
+      "The doors are open again. The old trails have gone stale, and it will take a while to find them.",
+      "Daylight in the shaft again. The colony goes back to work."
+    ],
     evacuation: ["At your urging, the alarm has gone through the nest. Nurses are moving the brood."],
     entranceMoved: [
       "The diggers broke through to daylight, and the colony has a new door to the {dir}.",
@@ -6114,6 +6472,7 @@
   var LOSSES_WORTH_TELLING = 15;
   var SIMILAR_WINDOW_DAYS = 3;
   var NO_ROOM_REPEAT_DAYS = 30;
+  var DOORS_REPEAT_DAYS = 6;
   var FROZEN_BELOW = 1;
   function createChronicle(rng2) {
     return {
@@ -6367,6 +6726,12 @@
     },
     colonyEnded(world) {
       say(world, "colonyEnded", { age: Math.floor(world.tick / TICKS_PER_DAY / 40) }, true);
+    },
+    doorsSealed(world) {
+      if (!tooSoon(world, "doors", DOORS_REPEAT_DAYS)) say(world, "doorsSealed", {});
+    },
+    doorsOpened(world) {
+      if (!tooSoon(world, "doorsOpen", DOORS_REPEAT_DAYS)) say(world, "doorsOpened", {});
     },
     evacuation(world) {
       say(world, "evacuation", {}, true);
@@ -7109,6 +7474,7 @@
     target.alarm = Math.min(1, target.alarm + 4e-3);
     target.alarmEver = true;
     deposit(world.fields.alarm, A.x[i], A.y[i], ALARM_DEPOSIT);
+    if (target.nest && doorsShut(target.nest)) return;
     const steal = Math.min(RAID_STEAL_FOOD, target.stores.dry + target.stores.wet);
     if (steal > 0) {
       const fromWet = Math.min(steal, target.stores.wet);
@@ -7700,316 +8066,6 @@
     }
   }
 
-  // src/nest/climate.js
-  var CLIMATE_PERIOD = 60;
-  var TRAFFIC_FADE = 0.97;
-  var CAVE_ALARM = 10;
-  var QUEEN_ROOF_WOUND = 0.3;
-  var THERMAL_DEPTH = 28;
-  var SOIL_WARMTH = 5;
-  var ANT_HEAT = 0.4;
-  var VENT_RADIUS = 10;
-  var VENT_COOL = 0.15;
-  var MOIST_DRY_RATE = 2e-3;
-  var WATER_PERIOD = 6;
-  var WATER_FLOW = 0.5;
-  var WATER_DRAIN = 4e-3;
-  var WATER_MIN = 0.02;
-  var ENTRANCE_FLOOD_RADIUS = 2;
-  var CAVE_SPAN_REFERENCE = 12;
-  var CAVE_FALL_FRACTION = 0.1;
-  var MIN_CAVE_SPAN = 6;
-  function soilTemperature(world, depth) {
-    const frac = yearFraction(world.tick);
-    const lag = depth / THERMAL_DEPTH;
-    const mean = seasonalMean(world, frac - lag * (1 / (2 * Math.PI)));
-    const annual = (seasonalMean(world, PEAK_FRACTION + 0.25) + seasonalMean(world, PEAK_FRACTION - 0.25)) * 0.5;
-    return annual + SOIL_WARMTH + (mean - annual) * Math.exp(-lag);
-  }
-  function stepClimate(world, colony) {
-    const nest = colony.nest;
-    if (world.tick % CLIMATE_PERIOD !== 0) return;
-    const { w, h, temp, hum, moist, soil, traffic } = nest;
-    const rain = world.weather.rain;
-    for (let i = 0; i < traffic.length; i++) traffic[i] *= TRAFFIC_FADE;
-    const profile = new Float32Array(h);
-    for (let y = 0; y < h; y++) profile[y] = soilTemperature(world, y);
-    const rainIn = rain * world.params.moistureGain * CLIMATE_PERIOD / TICKS_PER_DAY;
-    for (let y = 0; y < h; y++) {
-      const row = y * w;
-      const soak = rainIn * Math.exp(-y / 18);
-      const t = profile[y];
-      for (let x = 0; x < w; x++) {
-        const i = row + x;
-        temp[i] = t;
-        const m = moist[i] + soak - MOIST_DRY_RATE * (moist[i] - 0.15 - y / h * 0.55);
-        moist[i] = m < 0 ? 0 : m > 1 ? 1 : m;
-        if (soil[i] === SOIL_AIR) hum[i] = hum[i] + (moist[i] * 0.9 + 0.1 - hum[i]) * 0.2;
-      }
-    }
-    for (const v of nest.vents) {
-      const surfaceTemp = world.weather.temp;
-      for (let y = 0; y < Math.min(h, VENT_RADIUS * 3); y++) {
-        for (let x = Math.max(0, v.x - VENT_RADIUS); x < Math.min(w, v.x + VENT_RADIUS); x++) {
-          const i = y * w + x;
-          temp[i] += (surfaceTemp - temp[i]) * VENT_COOL;
-          hum[i] *= 0.92;
-        }
-      }
-    }
-    let sum = 0;
-    let cells = 0;
-    const adults2 = colony.counts.workers + colony.counts.soldiers;
-    for (const c of nest.chambers) {
-      if (c.state !== "ready" || !c.dug) continue;
-      const occupancy = Math.min(1, adults2 / (nest.chambers.length * 40 + 1));
-      const warmth = ANT_HEAT * occupancy * 8;
-      for (const cell of c.cells) {
-        if (soil[cell] === SOIL_AIR) {
-          temp[cell] += warmth;
-          sum += temp[cell];
-          cells++;
-        }
-      }
-      c.temp = temp[c.cells[0]];
-      c.hum = hum[c.cells[0]];
-    }
-    colony.nestTemp = cells ? sum / cells : profile[Math.min(h - 1, 20)];
-  }
-  function stepFlood(world, colony) {
-    const nest = colony.nest;
-    const s = world.surface;
-    const { w, h, soil, water } = nest;
-    const rate = world.params.floodRate;
-    let inflow = false;
-    const sealed = colony.stats.emerged === 0 && colony.counts.workers === 0;
-    for (const e of nest.entrances) {
-      if (!e.open || sealed) continue;
-      const cx = Math.round(e.sx);
-      const cy = Math.round(e.sy);
-      let wet = 0;
-      for (let y = cy - ENTRANCE_FLOOD_RADIUS; y <= cy + ENTRANCE_FLOOD_RADIUS; y++) {
-        for (let x = cx - ENTRANCE_FLOOD_RADIUS; x <= cx + ENTRANCE_FLOOD_RADIUS; x++) {
-          if (x >= 0 && y >= 0 && x < s.w && y < s.h && s.water[y * s.w + x] > 0) wet = 1;
-        }
-      }
-      if (wet) {
-        water[e.nx] = Math.min(1, water[e.nx] + rate);
-        inflow = true;
-      }
-    }
-    const active = inflow || nest.waterTotal > WATER_MIN;
-    if (!active || world.tick % WATER_PERIOD !== 0) {
-      return;
-    }
-    if (inflow && !nest.floodActive) {
-      nest.floodActive = true;
-      world.chronicleEvents.push({ type: "floodStart", colony: colony.id, tick: world.tick });
-      colony.alarm = 1;
-      deposit(nest.fields.alarm, nest.entrances[0].nx % w, 1, CAVE_ALARM);
-    }
-    let total = 0;
-    for (let y = h - 2; y >= 0; y--) {
-      const row = y * w;
-      for (let x = 0; x < w; x++) {
-        const i = row + x;
-        let v = water[i];
-        if (v <= 0) continue;
-        if (soil[i] !== SOIL_AIR) {
-          water[i] = 0;
-          continue;
-        }
-        const below = i + w;
-        if (soil[below] === SOIL_AIR && water[below] < 1) {
-          const move = Math.min(v, 1 - water[below]) * WATER_FLOW;
-          water[below] += move;
-          v -= move;
-        }
-        const spread = v * 0.12;
-        if (x > 0 && soil[i - 1] === SOIL_AIR && water[i - 1] < v) {
-          water[i - 1] += spread;
-          v -= spread;
-        }
-        if (x < w - 1 && soil[i + 1] === SOIL_AIR && water[i + 1] < v) {
-          water[i + 1] += spread;
-          v -= spread;
-        }
-        v -= WATER_DRAIN;
-        water[i] = v < WATER_MIN ? 0 : v;
-        total += water[i];
-      }
-    }
-    nest.waterTotal = total;
-    if (total <= WATER_MIN && nest.floodActive) {
-      nest.floodActive = false;
-      world.chronicleEvents.push({ type: "floodEnd", colony: colony.id, tick: world.tick });
-    }
-  }
-  function queenScramblesClear(world, nest, i, chamber, filled) {
-    const A = world.ants;
-    const cx = A.x[i];
-    const cy = A.y[i];
-    let best = -1;
-    let bestD = Infinity;
-    for (const cell of chamber.cells) {
-      if (nest.soil[cell] !== SOIL_AIR || filled.has(cell)) continue;
-      const d = Math.hypot(cell % nest.w + 0.5 - cx, Math.floor(cell / nest.w) + 0.5 - cy);
-      if (d < bestD) {
-        bestD = d;
-        best = cell;
-      }
-    }
-    if (best < 0) return false;
-    A.x[i] = best % nest.w + 0.5;
-    A.y[i] = Math.floor(best / nest.w) + 0.5;
-    A.health[i] -= A.maxHealth[i] * QUEEN_ROOF_WOUND;
-    return A.health[i] > 0;
-  }
-  function crushContents(world, colony, filled, roofOf = null) {
-    const nest = colony.nest;
-    const A = world.ants;
-    const set = new Set(filled);
-    let deaths = 0;
-    for (let i = 0; i < A.top; i++) {
-      if (!A.alive[i] || A.layer[i] !== LAYER_NEST || A.colony[i] !== colony.id) continue;
-      if (set.has((A.y[i] | 0) * nest.w + (A.x[i] | 0))) {
-        if (roofOf && A.caste[i] === QUEEN && queenScramblesClear(world, nest, i, roofOf, set)) {
-          continue;
-        }
-        killAnt(world, i, D_CAVE);
-        deaths++;
-      }
-    }
-    const b = world.brood;
-    for (let i = 0; i < b.top; i++) {
-      if (!b.alive[i]) continue;
-      if (set.has((b.y[i] | 0) * nest.w + (b.x[i] | 0))) {
-        freeBrood(b, i);
-        colony.stats.broodLost++;
-        deaths++;
-      }
-    }
-    return deaths;
-  }
-  function caveInChance(world, nest, chamber) {
-    const roofCell = (chamber.cy - chamber.ry - 1) * nest.w + chamber.cx;
-    const soilType = nest.soil[roofCell];
-    const strength = SOIL_STRENGTH[soilType] || 0.5;
-    const moisture = nest.moist[roofCell];
-    const span = chamber.rx / CAVE_SPAN_REFERENCE;
-    return world.params.caveInRisk * span * span * (1 + moisture * 2) * (1 / strength);
-  }
-  function isRoofCell(nest, chamber, cell) {
-    const w = nest.w;
-    if (cell < w || nest.soil[cell - w] === SOIL_AIR) return false;
-    for (const n of [cell - 1, cell + 1, cell + w]) {
-      if (nest.soil[n] === SOIL_AIR && nest.chamberId[n] !== chamber.id) return false;
-    }
-    return true;
-  }
-  function checkCaveIns(world, colony) {
-    const nest = colony.nest;
-    for (const c of nest.chambers) {
-      if (c.state !== "ready" || c.type === CH_ENTRANCE || c.rx < MIN_CAVE_SPAN) continue;
-      if (rand(world.rng) >= caveInChance(world, nest, c)) continue;
-      const air = c.cells.filter((cell) => nest.soil[cell] === SOIL_AIR);
-      const roof = air.filter((cell) => isRoofCell(nest, c, cell)).sort((a, b) => a - b);
-      if (!roof.length) continue;
-      const fall = Math.max(1, Math.floor(air.length * CAVE_FALL_FRACTION));
-      const filled = roof.slice(0, fall);
-      const deaths = crushContents(world, colony, filled, c);
-      for (const cell of filled) fillCell(nest, cell);
-      deposit(nest.fields.alarm, c.cx, c.cy, CAVE_ALARM);
-      c.dug = Math.max(0, c.dug - filled.length);
-      world.chronicleEvents.push({
-        type: "caveIn",
-        colony: colony.id,
-        chamberType: c.type,
-        x: c.cx,
-        y: c.cy,
-        deaths,
-        tick: world.tick
-      });
-      planRepair(world, nest, c, filled);
-      enforceConnectivity(world, colony);
-    }
-  }
-  function planRepair(world, nest, c, filled) {
-    let site = nest.sites.find((s) => s.chamberId === c.id);
-    if (!site) {
-      site = { chamberId: c.id, remaining: 0 };
-      nest.sites.push(site);
-    }
-    for (const cell of filled) {
-      if (nest.plan[cell] === 0) {
-        nest.plan[cell] = c.id;
-        site.remaining++;
-      }
-    }
-    nest.dirty = true;
-  }
-  function collapseChamber(world, colony, c) {
-    const nest = colony.nest;
-    c.state = "collapsed";
-    const air = c.cells.filter((cell) => nest.soil[cell] === SOIL_AIR);
-    crushContents(world, colony, air);
-    for (const cell of air) fillCell(nest, cell);
-    c.dug = 0;
-    cancelSite(nest, c.id);
-    world.chronicleEvents.push({
-      type: "chamberLost",
-      colony: colony.id,
-      chamberType: c.type,
-      tick: world.tick
-    });
-  }
-  function enforceConnectivity(world, colony) {
-    const nest = colony.nest;
-    const { w, h, soil } = nest;
-    const reach = new Uint8Array(w * h);
-    const stack = [];
-    for (const e of nest.entrances) {
-      if (e.open && soil[e.nx] === SOIL_AIR) {
-        reach[e.nx] = 1;
-        stack.push(e.nx);
-      }
-    }
-    while (stack.length) {
-      const c = stack.pop();
-      const x = c % w;
-      const y = Math.floor(c / w);
-      if (x > 0 && soil[c - 1] === SOIL_AIR && !reach[c - 1]) reach[c - 1] = 1, stack.push(c - 1);
-      if (x < w - 1 && soil[c + 1] === SOIL_AIR && !reach[c + 1])
-        reach[c + 1] = 1, stack.push(c + 1);
-      if (y > 0 && soil[c - w] === SOIL_AIR && !reach[c - w]) reach[c - w] = 1, stack.push(c - w);
-      if (y < h - 1 && soil[c + w] === SOIL_AIR && !reach[c + w])
-        reach[c + w] = 1, stack.push(c + w);
-    }
-    for (const c of nest.chambers) {
-      if (c.state !== "ready") continue;
-      const air = c.cells.filter((cell) => soil[cell] === SOIL_AIR);
-      if (air.length && !air.some((cell) => reach[cell])) collapseChamber(world, colony, c);
-      else if (!air.length && c.type !== 9) c.state = "collapsed";
-    }
-    const A = world.ants;
-    for (let i = 0; i < A.top; i++) {
-      if (!A.alive[i] || A.layer[i] !== LAYER_NEST || A.colony[i] !== colony.id) continue;
-      if (!reach[(A.y[i] | 0) * w + (A.x[i] | 0)]) killAnt(world, i, D_ENTOMB);
-    }
-    const b = world.brood;
-    for (let i = 0; i < b.top; i++) {
-      if (b.alive[i] && !reach[(b.y[i] | 0) * w + (b.x[i] | 0)]) {
-        freeBrood(b, i);
-        colony.stats.broodLost++;
-      }
-    }
-    nest.dirty = true;
-  }
-  function dailyNest(world, colony) {
-    if (world.tick % TICKS_PER_DAY !== 7 || colony.ended) return;
-    checkCaveIns(world, colony);
-  }
-
   // src/surface/hazards.js
   var GRACE_DAYS = 8;
   var GARDENER_DAILY_CHANCE = 0.3;
@@ -8376,6 +8432,7 @@
       stepBrood(world);
       if (player.nest) {
         stepClimate(world, player);
+        stepDoors(world, player);
         stepFlood(world, player);
         dailyNest(world, player);
       }
@@ -9980,6 +10037,13 @@
         ctx.beginPath();
         ctx.arc(x, y, size * 2.4, 0, 6.3);
         ctx.fill();
+        const plug = c.nest?.doorPlug ?? 0;
+        if (plug > 0) {
+          ctx.fillStyle = `rgba(104,76,50,${plug})`;
+          ctx.beginPath();
+          ctx.arc(x, y, size * 1.1, 0, 6.3);
+          ctx.fill();
+        }
       }
     }
   }
@@ -10201,6 +10265,12 @@
     ctx.fillRect(0, 0, r.width, view.oy + 1);
     ctx.fillStyle = "#4e6a35";
     ctx.fillRect(view.ox, view.oy - view.z * 0.7, nest.w * view.z, view.z * 1.1);
+    if (nest.doorPlug > 0) {
+      ctx.fillStyle = `rgba(104,76,50,${nest.doorPlug})`;
+      for (const e of nest.entrances) {
+        if (e.open) ctx.fillRect(view.ox + e.nx % nest.w * view.z, view.oy, view.z, view.z * 2);
+      }
+    }
     ctx.strokeStyle = "#5c7d3d";
     ctx.lineWidth = Math.max(1, view.z * 0.14);
     ctx.beginPath();
@@ -12867,6 +12937,8 @@
       row("Waste in the nest", fmt(colony.waste)),
       row("Trust in your trails", pct(colony.brushTrust ?? 1))
     );
+    const plug = colony.nest?.doorPlug ?? 0;
+    if (plug > 0) box.append(row("Doors", plug >= 1 ? "sealed" : `plugged ${pct(plug)}`));
     const daughters = app.world.colonies.filter((d) => d.parent === 0 && !d.extinct);
     if (daughters.length) {
       const ants = daughters.reduce((sum, d) => sum + d.counts.workers + d.counts.soldiers, 0);
@@ -13201,6 +13273,11 @@
       hint: "Click a chamber. Nurses will carry the brood there."
     }
   ];
+  function sealWanted(world) {
+    if (!world) return false;
+    const queued = [...world.commands].reverse().find((k) => k.type === "sealDoors");
+    return queued ? queued.shut === true : world.colonies[0].nest?.sealOrder ?? false;
+  }
   function buildTools(app) {
     app.refreshTools = () => refresh(app);
     refresh(app);
@@ -13300,6 +13377,25 @@
           }
         },
         "Evacuate"
+      ),
+      el(
+        "button",
+        {
+          class: sealWanted(app.world) ? "on" : "",
+          title: "Plug the doors against raiders and floods. Nothing goes out, and no food comes in.",
+          "data-action": "seal",
+          on: {
+            click: () => {
+              const shut = !sealWanted(app.world);
+              issue(app.world, { type: "sealDoors", shut });
+              app.toast(
+                shut ? "Workers are plugging the doors. Foragers can still get home, but nobody can leave until you open them." : "Workers are digging the doors out again."
+              );
+              refresh(app);
+            }
+          }
+        },
+        sealWanted(app.world) ? "Open the doors" : "Seal the doors"
       )
     );
   }
