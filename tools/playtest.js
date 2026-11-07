@@ -146,7 +146,10 @@ try {
       const A = app.world.ants;
       const r = app.renderer;
       for (let i = 0; i < A.top; i++) {
-        if (A.alive[i] && A.layer[i] === 0 && A.colony[i] === 0) {
+        // Near the map's edge the camera stops short, and the ant would not be mid-screen.
+        const s = app.world.surface;
+        const centred = A.x[i] > 45 && A.y[i] > 30 && A.x[i] < s.w - 45 && A.y[i] < s.h - 30;
+        if (A.alive[i] && A.layer[i] === 0 && A.colony[i] === 0 && centred) {
           r.camS.x = A.x[i];
           r.camS.y = A.y[i];
           r.camS.z = 18;

@@ -57,7 +57,7 @@ Everything you do is a suggestion. The colony decides how far to follow it.
 
 **Settings**, in the top bar and the main menu, has day and night lighting, graphics quality, volume and hints. They apply at once, are remembered on this machine, and never change the colony. Lighting has three modes: always on, steady at high speed (the default, which fades day and night out from about 8x so that fast play does not flicker), and off, which keeps the picture in daylight while ants keep their own hours.
 
-The **Timelapse** button runs as fast as your machine can, for watching seasons pass. **Ant eye** goes in close. Every chemical, traffic, food, temperature and humidity has a heatmap, in the menu at the top.
+The **Timelapse** button runs as fast as your machine can, for watching seasons pass. **Ant eye** goes in close. Every chemical, traffic, food, ground height, temperature and humidity has a heatmap, in the menu at the top.
 
 ### Modes
 
@@ -67,7 +67,7 @@ The **Timelapse** button runs as fast as your machine can, for watching seasons 
 - **The map**: Standard is 256 cells across, Large is 512 and Huge is 768, with the same density of food and features at every size. Bigger maps have room for more colonies, and a minimap for finding your way around.
 - **The world**: on the main menu, choose Gentle, Standard or Harsh, and how many rivals. Advanced exposes every value in the simulation, and warns where testing saw colonies die. The options are saved with the colony, and scenarios keep their own rules.
 - **Design a species**: choose speed, strength, size, bite, toughness and boldness. Everything you ask for raises what every ant burns.
-- **Scenarios**: found a colony, survive a harsh winter, outcompete a rival, recover from a flood, hold off raiders, colonise the garden, live beside a gardener, or outlast a swarm of army ants.
+- **Scenarios**: found a colony, survive a harsh winter, outcompete a rival, recover from a flood, hold off raiders, colonise the garden, live beside a gardener, or outlast a swarm of army ants. Each has a deadline, and a colony left alone usually fails. Free food is not available, and if you lose, the Goals tab says what might have helped.
 
 The Goals tab tracks discoveries, which cannot be bought and appear when the colony starts doing a thing, and achievements. The Species tab fills in as your ants meet other creatures. The Chronicle tab is a diary the game writes for you.
 

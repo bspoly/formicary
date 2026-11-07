@@ -487,7 +487,7 @@
       win: (w) => territory(w) >= 4e3,
       lose: (w) => !alive(w) && adults(w) === 0,
       progress: (w) => `${territory(w)} of 4000 cells`,
-      hint: "Foragers mark the ground they walk. Keep Foraging high, and send expeditions in every direction. Scent fades in winter, so push before the cold."
+      hint: "Foragers mark the ground they walk, so more foragers hold more ground. Keep Foraging high, and make your push before the cold, because scent fades in winter."
     },
     {
       id: "humans",

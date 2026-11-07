@@ -11,7 +11,7 @@ All 17 phases are built, plus a settings screen, world options, three map sizes,
 - Sensitivity: 49 tunables, 0 failed runs, 2 flagged. See SENSITIVITY.md and DECISIONS.md.
 - Long runs: 6 colonies over 50 years, 0 errors. 4 of 6 alive at year 49. The others last had adults in years 29 and 33, and why has not been looked into. Heap stayed between 22 and 68 MB.
 - Browser: a lone queen grown to 417 adults in 62 seconds of real time, from file://, on the game's own loop, with no console errors. See `npm run grow`.
-- Tools: playing with everything that helped gave 19% more adults and 24% more food than hands off, and was better on 14 of 16 seeds. See BOT.md. Scenarios changed less, and hands-off wins most of them.
+- Tools: playing with everything that helped gave 19% more adults and 24% more food than hands off, and was better on 14 of 16 seeds. See BOT.md. In scenarios on seeds not used to set them, hands off won 29%, usual habits 57%, and playing to the scenario 73%.
 - Trails: median x1.03 of A* returning, x1.16 outbound. On 1 of 40 maps the ants never found the food.
 - Stretch: every designed species, world preset, map size and scenario in STRETCH.md survived in at least 11 of 12 seeds, with no sim errors. At 2.5 years the median colony has 410 adults on Gentle, 267 on Standard and 166 on Harsh, and 311 on a Large map and 338 on a Huge one.
 - Flicker at 64x, in brightness levels travelled per second: always on about 133. Steady measured between 4 and 13 across runs, and off between 10 and 17.
@@ -25,7 +25,7 @@ All 17 phases are built, plus a settings screen, world options, three map sizes,
 - Nuptial flights found daughter colonies on the same map. There is no larger persistent world.
 - The strategy comparison shows the second colony as a small live picture beside the main view and on the charts. It is not a full split screen.
 - Army ants appear only in The swarm scenario.
-- Hands-off colonies win most scenarios, so several are too easy.
+- The swarm separates play least well: hands off won 9 of 24, and good play 12.
 - Painting trails helps in the short run but not over years, on a map where half the food rots unfound.
 - The `floodRate` row of the sweep says little, because its test conditions kill colonies by themselves.
 - Two of six colonies died in the 50 year runs, in years 29 and 33, and the cause has not been looked into.
@@ -34,7 +34,7 @@ All 17 phases are built, plus a settings screen, world options, three map sizes,
 
 ## Next
 
-Tuning scenarios against the bot, since it can now tell whether they are hard. Finding out why two long-run colonies died. A real GPU frame rate measurement would settle the open performance question.
+Finding out why long-run colonies die, and giving players a better answer to the swarm. A real GPU frame rate measurement would settle the open performance question.
 
 ## Environment notes
 

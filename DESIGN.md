@@ -160,6 +160,8 @@ Every tool is a command applied at tick start with full validation. No tool can 
 
 **Lighting.** `src/render/lighting.js` decides how bright the picture is, and only the renderer reads it. At high speed a day lasts under half a second, so true day and night become a full-screen pulse. As the cycle is hidden, rain and frost in the picture also follow the weather more slowly, because they pulse too. The playtest measures flicker from the canvas itself.
 
+**Scenarios.** Each has a goal, a deadline, a line of live progress, and a hint shown only after a loss. `scenarioOutcome` decides: time running out comes first, then the goal, then the loss condition. Goals are set from `npm run bot`, on seeds kept apart from the ones used to check them.
+
 ## 9. Save format
 
 A save is `{magic, version, checksum, world}`, where typed arrays are stored as base64 with a type tag. Loading validates the magic, version, checksum and shape before anything is touched, and a corrupt save produces a clear error and leaves the current game running.
