@@ -4,6 +4,7 @@
 import { writeFileSync } from 'node:fs';
 import { SCENARIOS } from '../src/data/campaign.js';
 import { runParallel } from './lib/parallel.js';
+import { toolProbeReport } from './lib/toolprobe.js';
 
 const seeds = Number(process.argv[2] ?? 16);
 const years = Number(process.argv[3] ?? 2.5);
@@ -14,10 +15,11 @@ const workers = process.argv[6] ? Number(process.argv[6]) : undefined;
 const TOOLS = [
   { id: 'idle', text: 'Hands off' },
   { id: 'paint', text: 'Painting trails to food' },
-  { id: 'sliders', text: 'Moving the job sliders' },
+  { id: 'sliders', text: 'Moving the job sliders with the food supply' },
+  { id: 'forage', text: 'Keeping the foraging slider high' },
   { id: 'defend', text: 'Repellent, pest control, guards' },
   { id: 'plan', text: 'Marking store rooms' },
-  { id: 'everything', text: 'All of it' },
+  { id: 'everything', text: 'All that helped: trails, foraging, defence, rooms' },
 ];
 
 const jobs = [];
@@ -86,6 +88,7 @@ for (const s of SCENARIOS) {
   };
   lines.push(`| ${s.title} | ${s.goal} | ${tally('idle')} | ${tally('everything')} |`);
 }
+lines.push(...toolProbeReport());
 const report = lines.join('\n') + '\n';
 writeFileSync(new URL('../BOT.md', import.meta.url), report);
 console.log(report);

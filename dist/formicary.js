@@ -4096,6 +4096,7 @@
   var FOUNDING_BROOD_LIMIT = 6;
   var QUEEN_APPETITE = 0.7;
   var RESERVE_DAYS_FOR_FULL_RATE = 12;
+  var PLENTY_RESERVE_DAYS = 24;
   var BROOD_PER_WORKER_LIMIT = 2;
   var BROOD_FLOOR = 10;
   var MAX_QUEENS = 4;
@@ -4124,7 +4125,12 @@
     const adults2 = c.workers + c.soldiers;
     const food2 = colony.stores.dry + colony.stores.wet;
     const daily = adults2 * p.metabolism * TICKS_PER_DAY + c.larvae * 0.25 + 0.3;
-    const foodFactor = Math.min(1, food2 / (daily * RESERVE_DAYS_FOR_FULL_RATE));
+    const reserveDays = food2 / daily;
+    const surplus = Math.min(
+      1,
+      Math.max(0, reserveDays - RESERVE_DAYS_FOR_FULL_RATE) / PLENTY_RESERVE_DAYS
+    );
+    const foodFactor = Math.min(1, reserveDays / RESERVE_DAYS_FOR_FULL_RATE) * (1 + p.plentyLaying * surplus);
     const brood = c.eggs + c.larvae;
     const founder = adults2 < FOUNDER_WORKERS;
     const limit = founder ? FOUNDING_BROOD_LIMIT : BROOD_FLOOR + adults2 * BROOD_PER_WORKER_LIMIT;
@@ -5102,6 +5108,14 @@
       max: 60,
       group: "lifecycle",
       effect: "Eggs per day from a mature well-fed queen."
+    },
+    {
+      key: "plentyLaying",
+      def: 1.5,
+      min: 0,
+      max: 4,
+      group: "lifecycle",
+      effect: "Extra laying when the stores are far above need. 0: food stops mattering once there is enough."
     },
     {
       key: "broodSpeed",

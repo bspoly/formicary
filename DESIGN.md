@@ -120,6 +120,7 @@ The ledger uses Float64 for both sides and is checked by property tests. Food en
 - **Metabolism** is proportional to size, scaled by temperature (a Q10 style curve), and much lower for dormant ants.
 - **Stores** come in two kinds, dry (seeds, keeps) and wet (protein, sugar, spoils with heat and humidity). Stored food over the capacity of storage chambers spoils faster.
 - **Trophallaxis.** Hungry ants solicit from neighbours with full crops. This moves food and also infection.
+- **Laying.** A queen's output rises with colony size, falls when reserves are short, and rises again when they are far above need, up to 2.5 times with 36 days of food in hand. Food is therefore what the player can use to speed up growth.
 - **Brood.** Larvae need feeding over their development. If stores run out, nurses eat eggs and young larvae. Part of that energy returns through `recycled`, which by construction is less than what was spent.
 - **Fungus.** Substrate is carried to a fungus chamber, grows into biomass when humidity and temperature suit it, and gardeners harvest it into stores. Conversion efficiency is below one, the rest being spoilage.
 - **Aphids.** Herds produce honeydew. Tended herds produce more and grow. Untended herds shrink and attract ladybirds.
@@ -190,6 +191,7 @@ A save is `{magic, version, checksum, world}`, where typed arrays are stored as 
 | `spoilRate` | metabolism | 0.00003 | 0 | 0.0005 | Wet food spoilage per tick in storage. |
 | `dormancyMetabolism` | metabolism | 0.14 | 0.02 | 0.7 | Metabolism multiplier while dormant. High: winter eats the stores. |
 | `eggRate` | lifecycle | 7 | 2 | 60 | Eggs per day from a mature well-fed queen. |
+| `plentyLaying` | lifecycle | 1.5 | 0 | 4 | Extra laying when the stores are far above need. 0: food stops mattering once there is enough. |
 | `broodSpeed` | lifecycle | 1 | 0.25 | 3 | Brood development speed multiplier. |
 | `larvaFood` | lifecycle | 1.3 | 0.3 | 3 | Food a larva needs to pupate. High: growth is expensive. |
 | `workerLifespan` | lifecycle | 65 | 15 | 300 | Mean worker lifespan in days. Sets the steady population. |

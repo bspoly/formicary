@@ -29,7 +29,7 @@ const REPEL_RADIUS = 10;
 const REPEL_AMOUNT = 6;
 const PEST_REACH = 45;
 const ALARM_HIGH = 0.25;
-const STORE_ROOMS_PER_FOOD = 500;
+const STORE_ROOMS_PER_FOOD = 200;
 const MARK_EVERY_DAYS = 12;
 const MARK_DEPTH_MIN = 18;
 const MARK_DEPTH_RANGE = 45;
@@ -135,11 +135,13 @@ export const STRATEGIES = {
     if (world.tick % PAINT_EVERY === 0) paintToFood(world);
   },
   sliders: (world) => tuneSliders(world),
+  forage: (world) => issue(world, { type: 'policy', task: T_FORAGE, value: BIAS_HIGH }),
   defend: (world) => defend(world),
   plan: (world) => planNest(world),
+  // Only what helped when tried alone. Cutting foraging when food looks plentiful costs growth.
   everything: (world) => {
     if (world.tick % PAINT_EVERY === 0) paintToFood(world);
-    tuneSliders(world);
+    issue(world, { type: 'policy', task: T_FORAGE, value: BIAS_HIGH });
     defend(world);
     planNest(world);
   },

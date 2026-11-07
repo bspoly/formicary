@@ -87,6 +87,7 @@ Each of these is a rule an ant follows, not a behaviour that was written down. S
 - **Trophallaxis.** Ants share food by mouth. It also moves news and disease.
 - **Social immunity.** Ants groom each other, and sick ants walk away from the nest to die alone. Undertakers respond to the smell of death rather than to death itself, as Wilson showed with oleic acid.
 - **Army ant bridges** (Reid et al., 2015). An ant at the edge of water may step on and hold on, turning itself into ground. It lets go when traffic stops using it.
+- **A well-fed queen lays more.** A queen's output follows how well the workers feed her, so a colony that gathers more also grows faster.
 - **Foraging range.** Foragers from a big colony go further, as they do in real colonies, and pay for it in longer trips.
 - **Supercolonies.** Daughters of a nuptial flight smell like home, so they do not fight their parent or each other, and you cannot declare war on them. Real invasive ants spread this way, when nestmate recognition stops marking a border.
 - **Army ant bivouacs.** Army ants have no nest. The colony hangs together as a living camp, and every few days all of it moves on.

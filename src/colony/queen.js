@@ -37,6 +37,7 @@ const FOUNDER_WORKERS = 4;
 const FOUNDING_BROOD_LIMIT = 6;
 const QUEEN_APPETITE = 0.7;
 const RESERVE_DAYS_FOR_FULL_RATE = 12;
+const PLENTY_RESERVE_DAYS = 24;
 const BROOD_PER_WORKER_LIMIT = 2;
 const BROOD_FLOOR = 10;
 const MAX_QUEENS = 4;
@@ -73,7 +74,15 @@ function layingRate(world, colony, i) {
   const adults = c.workers + c.soldiers;
   const food = colony.stores.dry + colony.stores.wet;
   const daily = adults * p.metabolism * TICKS_PER_DAY + c.larvae * 0.25 + 0.3;
-  const foodFactor = Math.min(1, food / (daily * RESERVE_DAYS_FOR_FULL_RATE));
+  const reserveDays = food / daily;
+  // A queen's output follows how well the workers feed her, so a rich colony grows faster. Without
+  // this, growth took no notice of food once the stores were full, and no tool could speed it up.
+  const surplus = Math.min(
+    1,
+    Math.max(0, reserveDays - RESERVE_DAYS_FOR_FULL_RATE) / PLENTY_RESERVE_DAYS,
+  );
+  const foodFactor =
+    Math.min(1, reserveDays / RESERVE_DAYS_FOR_FULL_RATE) * (1 + p.plentyLaying * surplus);
   const brood = c.eggs + c.larvae;
   // A queen responds to how fast her eggs are being taken away. Unattended brood slows her down.
   const founder = adults < FOUNDER_WORKERS;

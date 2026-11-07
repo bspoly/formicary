@@ -186,6 +186,15 @@ export const TUNABLES = [
     effect: 'Eggs per day from a mature well-fed queen.',
   },
   {
+    key: 'plentyLaying',
+    def: 1.5,
+    min: 0,
+    max: 4,
+    group: 'lifecycle',
+    effect:
+      'Extra laying when the stores are far above need. 0: food stops mattering once there is enough.',
+  },
+  {
     key: 'broodSpeed',
     def: 1,
     min: 0.25,

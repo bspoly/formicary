@@ -379,3 +379,21 @@ test('every field and every new colony state survives invariants in a busy world
     checkInvariants(world, assert);
   }
 });
+
+test('a queen lays more when the colony is rich, and that is what makes food matter', () => {
+  // Regression: growth ignored food once the stores were full, so no player tool could speed it up.
+  const eggsWith = (store, params) => {
+    const w = calmWorld({ seed: 5, workers: 120, foods: [], params });
+    const c = w.colonies[0];
+    c.ledger.initial += store - c.stores.dry;
+    c.stores.dry = store;
+    runTicks(w, 3 * TICKS_PER_DAY);
+    return c.stats.eggsLaid;
+  };
+  const enough = eggsWith(400);
+  const rich = eggsWith(1600);
+  assert.ok(rich > enough * 1.3, `${enough} eggs with enough, ${rich} when rich`);
+  const flatRich = eggsWith(1600, { plentyLaying: 0 });
+  assert.ok(rich > flatRich * 1.3, `the bonus comes from this rule: ${flatRich} without it`);
+  assert.ok(eggsWith(0) < enough * 0.5, 'a colony with nothing in store barely lays');
+});
