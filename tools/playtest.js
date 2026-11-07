@@ -615,7 +615,7 @@ try {
   await wait(page, 500);
   await shot(page, '29-swarm');
   const strip = await page.locator('#goal').textContent();
-  if (!strip.includes('Day') || !strip.includes('170')) errors.push(`goal strip said: ${strip}`);
+  if (!strip.includes('Day') || !strip.includes('190')) errors.push(`goal strip said: ${strip}`);
   if (await page.isVisible('[data-tool="food"]'))
     errors.push('Place food is offered in a scenario');
   await page.evaluate(() => {
