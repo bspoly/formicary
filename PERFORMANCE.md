@@ -6,9 +6,9 @@ One tick per three frames at 1x, so the budget per tick at 1x is 50 ms if nothin
 
 | Workers | ms per tick | Highest speed that holds 60fps, with 8 ms left for drawing |
 | --- | --- | --- |
-| 1000 | 0.25 | about 104.5x |
-| 5000 | 0.69 | about 37.8x |
-| 20000 | 5.34 | about 4.9x |
+| 1000 | 0.25 | about 105.1x |
+| 5000 | 0.73 | about 35.5x |
+| 20000 | 5.65 | about 4.6x |
 
 ## Rendering, 20,000 ants, Chromium headless at 1366 by 800
 
@@ -16,11 +16,11 @@ Frame times include the simulation at 1x. Headless Chromium draws canvas in soft
 
 | View | Ants drawn | Median frame, ms | 95th percentile, ms |
 | --- | --- | --- | --- |
-| surface, whole map | 4594 | 25.7 | 38.0 |
-| surface, mid zoom | 2132 | 26.4 | 176.6 |
-| surface, close | 677 | 20.0 | 80.1 |
-| nest, whole | 19092 | 16.2 | 19.4 |
-| nest, close | 9611 | 16.4 | 19.3 |
+| surface, whole map | 4835 | 21.2 | 31.9 |
+| surface, mid zoom | 3231 | 18.9 | 23.8 |
+| surface, close | 780 | 34.9 | 46.2 |
+| nest, whole | 19065 | 16.6 | 18.8 |
+| nest, close | 11052 | 16.9 | 19.1 |
 
 ## What was found by profiling
 
@@ -32,5 +32,5 @@ Frame times include the simulation at 1x. Headless Chromium draws canvas in soft
 
 ## What this does and does not show
 
-These numbers come from headless Chromium with no GPU, so every pixel is drawn in software on the CPU. The surface view at 20,000 ants runs at about 40fps here, and the nest view at 60fps. A laptop with a GPU should do better on the surface, where the remaining cost is image scaling and blending, but that has not been measured, so the 60fps target on the surface is not confirmed.
+These numbers come from headless Chromium with no GPU, so every pixel is drawn in software on the CPU. The surface view at 20,000 ants runs at about 30 to 50fps here, depending on zoom, and the nest view at about 60fps. A laptop with a GPU should do better on the surface, where the remaining cost is image scaling and blending, but that has not been measured, so the 60fps target on the surface is not confirmed.
 

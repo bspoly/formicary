@@ -6,13 +6,15 @@ All 17 phases are built. The game runs from `index.html` with no install and no 
 
 ## Latest measured results
 
-- Viability: 98 of 100 seeds healthy and different, target 90. Median 471 adults at 3.5 years.
+- Viability: 100 of 100 seeds healthy and different, target 90. Median 448 adults at 3.5 years.
 - Emergence: 13 of 13 behaviours emerge. See EMERGENCE.md.
-- Sensitivity: 48 tunables, 0 failed runs, 2 flagged. See SENSITIVITY.md and DECISIONS.md.
-- Long runs: 6 colonies over 50 years, 0 errors. 5 of 6 alive at year 49, and one died as a founding queen in year 0. Heap stayed flat.
+- Sensitivity: 48 tunables, 0 failed runs, 2 flagged. See SENSITIVITY.md and DECISIONS.md. Generated before resting ants began to spread through rooms, and not rerun since.
+- Long runs: 6 colonies over 50 years, 0 errors. 5 of 6 alive at year 49, and one died as a founding queen in year 0. Also generated before that change. A 20 year rerun after it had 0 errors, with its 5 listed colonies alive at year 19.
+- Browser: a lone queen grown to 463 adults from file://, on the game's own loop, with no console errors. See `npm run grow`.
 - Trails: median x1.03 of A* returning, x1.16 outbound. On 1 of 40 maps the ants never found the food.
 - Stretch: every designed species and scenario in STRETCH.md survived in at least 11 of 12 seeds, with no sim errors.
-- Performance: see PERFORMANCE.md. The 60fps target is met in the nest. The surface is about 40fps in software rendering and has not been measured on a GPU.
+- Chronicle: variety scores of about 76 to 81 on the seeds printed by the final run. CHRONICLE.md comes from the run before it.
+- Performance: see PERFORMANCE.md. The 60fps target is met in the nest. The surface is about 30 to 50fps in software rendering and has not been measured on a GPU.
 
 ## Known gaps
 
@@ -22,6 +24,7 @@ All 17 phases are built. The game runs from `index.html` with no install and no 
 - Army ants appear only in The swarm scenario.
 - Hands-off colonies mostly survive Crimson tide and The swarm, so both may be too easy.
 - No crowding or congestion rule in the spatial grid.
+- In the nest view, a busy nursery can show nurses in straight lines along its edges, which looks a little mechanical.
 
 ## Next
 

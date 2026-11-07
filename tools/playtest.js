@@ -12,6 +12,8 @@ const OUT = fileURLToPath(new URL('../playtest-out/', import.meta.url));
 rmSync(OUT, { recursive: true, force: true });
 mkdirSync(OUT, { recursive: true });
 
+const ANT_WAIT_TRIES = 40;
+const ANT_WAIT_TICKS = 150;
 const errors = [];
 const notes = [];
 const shot = async (page, name) => {
@@ -136,20 +138,28 @@ try {
   await page.mouse.up();
   await advance(page, 120);
   await page.click('[data-tool="inspect"]');
-  const antScreen = await page.evaluate(() => {
-    const app = window.__formicary;
-    const A = app.world.ants;
-    const r = app.renderer;
-    for (let i = 0; i < A.top; i++) {
-      if (A.alive[i] && A.layer[i] === 0 && A.colony[i] === 0) {
-        r.camS.x = A.x[i];
-        r.camS.y = A.y[i];
-        r.camS.z = 18;
-        return true;
+  // A young colony may have nobody outside right now. Wait for someone, rather than skip the check.
+  const findAntOutside = () =>
+    page.evaluate(() => {
+      const app = window.__formicary;
+      const A = app.world.ants;
+      const r = app.renderer;
+      for (let i = 0; i < A.top; i++) {
+        if (A.alive[i] && A.layer[i] === 0 && A.colony[i] === 0) {
+          r.camS.x = A.x[i];
+          r.camS.y = A.y[i];
+          r.camS.z = 18;
+          return true;
+        }
       }
-    }
-    return false;
-  });
+      return false;
+    });
+  let antScreen = await findAntOutside();
+  for (let k = 0; k < ANT_WAIT_TRIES && !antScreen; k++) {
+    await advance(page, ANT_WAIT_TICKS);
+    antScreen = await findAntOutside();
+  }
+  if (!antScreen) errors.push('no ant ever came outside to inspect');
   await wait(page, 300);
   if (antScreen) {
     await page.mouse.click(683, 400);
