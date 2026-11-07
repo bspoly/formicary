@@ -6,9 +6,9 @@ One tick per three frames at 1x, so the budget per tick at 1x is 50 ms if nothin
 
 | Workers | ms per tick | Highest speed that holds 60fps, with 8 ms left for drawing |
 | --- | --- | --- |
-| 1000 | 0.28 | about 91.9x |
-| 5000 | 0.77 | about 34.0x |
-| 20000 | 5.99 | about 4.3x |
+| 1000 | 0.25 | about 103.5x |
+| 5000 | 0.66 | about 39.3x |
+| 20000 | 4.82 | about 5.4x |
 
 ## Rendering, 20,000 ants, Chromium headless at 1366 by 800
 
@@ -16,11 +16,11 @@ Frame times include the simulation at 1x. Headless Chromium draws canvas in soft
 
 | View | Ants drawn | Median frame, ms | 95th percentile, ms |
 | --- | --- | --- | --- |
-| surface, whole map | 4831 | 21.4 | 34.3 |
-| surface, mid zoom | 3101 | 19.2 | 25.2 |
-| surface, close | 756 | 33.5 | 46.2 |
-| nest, whole | 19070 | 16.2 | 19.2 |
-| nest, close | 11079 | 16.4 | 19.3 |
+| surface, whole map | 4798 | 18.0 | 23.0 |
+| surface, mid zoom | 4053 | 19.7 | 22.5 |
+| surface, close | 803 | 40.7 | 47.7 |
+| nest, whole | 19006 | 16.5 | 19.4 |
+| nest, close | 14066 | 16.5 | 19.3 |
 
 ## What was found by profiling
 
@@ -32,5 +32,5 @@ Frame times include the simulation at 1x. Headless Chromium draws canvas in soft
 
 ## What this does and does not show
 
-These numbers come from headless Chromium with no GPU, so every pixel is drawn in software on the CPU. The surface view at 20,000 ants runs at about 30 to 50fps here, depending on zoom, and the nest view at about 60fps. A laptop with a GPU should do better on the surface, where the remaining cost is image scaling and blending, but that has not been measured, so the 60fps target on the surface is not confirmed.
+These numbers come from headless Chromium with no GPU, so every pixel is drawn in software on the CPU. The surface view at 20,000 ants runs at about 25 to 55fps here, depending on zoom, and the nest view at about 60fps. A laptop with a GPU should do better on the surface, where the remaining cost is image scaling and blending, but that has not been measured, so the 60fps target on the surface is not confirmed.
 

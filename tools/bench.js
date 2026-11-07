@@ -165,7 +165,7 @@ lines.push(
   '',
   '## What this does and does not show',
   '',
-  'These numbers come from headless Chromium with no GPU, so every pixel is drawn in software on the CPU. The surface view at 20,000 ants runs at about 30 to 50fps here, depending on zoom, and the nest view at about 60fps. A laptop with a GPU should do better on the surface, where the remaining cost is image scaling and blending, but that has not been measured, so the 60fps target on the surface is not confirmed.',
+  'These numbers come from headless Chromium with no GPU, so every pixel is drawn in software on the CPU. The surface view at 20,000 ants runs at about 25 to 55fps here, depending on zoom, and the nest view at about 60fps. A laptop with a GPU should do better on the surface, where the remaining cost is image scaling and blending, but that has not been measured, so the 60fps target on the surface is not confirmed.',
   '',
 );
 if (process.argv.includes('--write')) {
