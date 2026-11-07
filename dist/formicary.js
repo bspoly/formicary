@@ -9700,8 +9700,8 @@
     };
   }
   var terrainScaleFor = (surface) => Math.min(TERRAIN_SCALE, Math.floor(TERRAIN_MAX_PIXELS / Math.max(surface.w, surface.h)));
-  function attachWorld(r, world) {
-    const scale = terrainScaleFor(world.surface);
+  function attachWorld(r, world, opts = {}) {
+    const scale = opts.terrainScale ?? terrainScaleFor(world.surface);
     r.terrain = makeMips(renderTerrain(world.surface, scale), scale);
     r.terrainWorld = world;
     r.terrainBarrierStamp = 0;
@@ -12768,6 +12768,11 @@
       row("Waste in the nest", fmt(colony.waste)),
       row("Trust in your trails", pct(colony.brushTrust ?? 1))
     );
+    const daughters = app.world.colonies.filter((d) => d.parent === 0 && !d.extinct);
+    if (daughters.length) {
+      const ants = daughters.reduce((sum, d) => sum + d.counts.workers + d.counts.soldiers, 0);
+      box.append(row("Daughter colonies", `${daughters.length}, with ${fmt(ants)} ants`));
+    }
     for (let t = 0; t < c.byTask.length; t++) {
       if (c.byTask[t] > 0) box.append(row(`  ${TASK_NAMES[t]}`, fmt(c.byTask[t])));
     }
@@ -12982,6 +12987,42 @@
     else if (app.tab === "goals") goalsPanel(panel, app);
     else if (app.tab === "saves") savesPanel(panel, app);
     panel.scrollTop = scroll;
+  }
+
+  // src/ui/parallelview.js
+  var WIDTH = 320;
+  var HEIGHT = 200;
+  var DRAW_EVERY_FRAMES = 3;
+  var TERRAIN_SCALE2 = 2;
+  function startParallelView(app) {
+    const canvas = byId("parallelView");
+    app.ui.parallelRenderer = app.ui.parallelRenderer ?? createRenderer(canvas);
+    const r = app.ui.parallelRenderer;
+    resizeRenderer(r, WIDTH, HEIGHT, 1);
+    attachWorld(r, app.parallel.world, { terrainScale: TERRAIN_SCALE2 });
+    r.plain = true;
+    r.terrarium = true;
+    byId("parallelBox").classList.remove("hidden");
+  }
+  function stopParallelView() {
+    byId("parallelBox").classList.add("hidden");
+  }
+  function renderParallelView(app) {
+    if (!app.parallel) return;
+    const main = app.renderer;
+    const r = app.ui.parallelRenderer;
+    if (main.frame % DRAW_EVERY_FRAMES !== 0) return;
+    const shrink = WIDTH / main.width;
+    r.view = main.view;
+    r.camS.x = main.camS.x;
+    r.camS.y = main.camS.y;
+    r.camS.z = main.camS.z * shrink;
+    r.camN.x = main.camN.x;
+    r.camN.y = main.camN.y;
+    r.camN.z = main.camN.z * shrink;
+    r.lightingMode = main.lightingMode;
+    r.simDaysPerSecond = main.simDaysPerSecond;
+    renderFrame(r, app.parallel.world);
   }
 
   // src/ui/tools.js
@@ -13216,6 +13257,7 @@
     app.startParallel = () => {
       if (!app.world) return;
       app.parallel = { world: cloneWorld(app.world), name: "If you had done nothing from here" };
+      startParallelView(app);
       app.tab = "charts";
       app.toast(
         "A parallel colony is now running without you. Anything you do from here shows up as a difference."
@@ -13224,6 +13266,7 @@
     };
     app.stopParallel = () => {
       app.parallel = null;
+      stopParallelView();
       refreshPanel(app, true);
     };
     app.setTerrarium = (on) => setTerrarium(app, on);
@@ -13292,6 +13335,7 @@
     app.renderer.view = "surface";
     app.compare = null;
     app.parallel = null;
+    stopParallelView();
     app.skipping = false;
     app.tickDebt = 0;
     resetOnboarding(
@@ -13394,6 +13438,7 @@
     adaptQuality(app.renderer, app.fps);
     app.renderer.simDaysPerSecond = app.measuredSpeed * TICKS_PER_SECOND / TICKS_PER_DAY;
     renderFrame(app.renderer, app.world);
+    renderParallelView(app);
     updateAudio(app.audio, app.world, app.renderer.view);
     if (now - app.lastHud > HUD_PERIOD_MS) {
       app.lastHud = now;

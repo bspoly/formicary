@@ -30,6 +30,7 @@ import { renderHint, resetOnboarding } from './onboarding.js';
 import { attachFastForward, renderFastForward } from './fastforward.js';
 import { attachMinimap, renderMinimap } from './minimap.js';
 import { buildPanels, refreshPanel } from './panels.js';
+import { renderParallelView, startParallelView, stopParallelView } from './parallelview.js';
 import { applyPrefs, attachSettingsKeys, loadPrefs, setPref } from './settings.js';
 import { buildTools } from './tools.js';
 
@@ -91,6 +92,7 @@ export function startApp() {
   app.startParallel = () => {
     if (!app.world) return;
     app.parallel = { world: cloneWorld(app.world), name: 'If you had done nothing from here' };
+    startParallelView(app);
     app.tab = 'charts';
     app.toast(
       'A parallel colony is now running without you. Anything you do from here shows up as a difference.',
@@ -99,6 +101,7 @@ export function startApp() {
   };
   app.stopParallel = () => {
     app.parallel = null;
+    stopParallelView();
     refreshPanel(app, true);
   };
   app.setTerrarium = (on) => setTerrarium(app, on);
@@ -176,6 +179,7 @@ function installWorld(app, world, mode) {
   app.renderer.view = 'surface';
   app.compare = null;
   app.parallel = null;
+  stopParallelView();
   app.skipping = false;
   app.tickDebt = 0;
   resetOnboarding(
@@ -289,6 +293,7 @@ function frame(app, now) {
   adaptQuality(app.renderer, app.fps);
   app.renderer.simDaysPerSecond = (app.measuredSpeed * TICKS_PER_SECOND) / TICKS_PER_DAY;
   renderFrame(app.renderer, app.world);
+  renderParallelView(app);
   updateAudio(app.audio, app.world, app.renderer.view);
   if (now - app.lastHud > HUD_PERIOD_MS) {
     app.lastHud = now;

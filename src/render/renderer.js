@@ -89,8 +89,8 @@ const terrainScaleFor = (surface) =>
   Math.min(TERRAIN_SCALE, Math.floor(TERRAIN_MAX_PIXELS / Math.max(surface.w, surface.h)));
 
 /** Rebuilds the static textures for a new world. Expensive, so only on new game or load. */
-export function attachWorld(r, world) {
-  const scale = terrainScaleFor(world.surface);
+export function attachWorld(r, world, opts = {}) {
+  const scale = opts.terrainScale ?? terrainScaleFor(world.surface);
   r.terrain = makeMips(renderTerrain(world.surface, scale), scale);
   r.terrainWorld = world;
   r.terrainBarrierStamp = 0;

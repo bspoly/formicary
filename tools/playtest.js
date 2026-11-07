@@ -432,10 +432,32 @@ try {
     return a.parallel.world.tick - a.world.tick;
   });
   if (gap !== 0) errors.push(`the parallel colony drifted by ${gap} ticks`);
+  if (!(await page.isVisible('#parallelBox'))) errors.push('no picture of the parallel colony');
+  const brightness = await page.evaluate(
+    () =>
+      new Promise((resolve) => {
+        requestAnimationFrame(() =>
+          requestAnimationFrame(() =>
+            requestAnimationFrame(() =>
+              requestAnimationFrame(() => {
+                const c = document.getElementById('parallelView');
+                const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+                let sum = 0;
+                for (let k = 0; k < d.length; k += 4) sum += d[k] + d[k + 1] + d[k + 2];
+                resolve(sum / (3 * c.width * c.height));
+              }),
+            ),
+          ),
+        );
+      }),
+  );
+  if (brightness < 5) errors.push('the picture of the parallel colony is blank');
   await wait(page, 500);
   await shot(page, '28-parallel-colony');
   await page.click('button:has-text("Stop the parallel colony")');
   await wait(page, 300);
+  if (await page.isVisible('#parallelBox'))
+    errors.push('the parallel picture stayed after stopping');
 
   // Settings: the screen, and whether the day and night setting really stops the picture pulsing.
   await page.click('[data-open-settings="hud"]');

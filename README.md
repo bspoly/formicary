@@ -73,7 +73,7 @@ The Goals tab tracks discoveries, which cannot be bought and appear when the col
 
 **Saves and branches.** The Saves tab can save, export, import and branch. A branch keeps this exact moment, so that you can go back and try something else, then plot both futures on the same chart.
 
-**Parallel colonies.** The Charts tab can start a copy of your colony that runs alongside the real one, untouched. Whatever you do from then on is the only difference between them, and the chart shows what it was worth.
+**Parallel colonies.** The Charts tab can start a copy of your colony that runs alongside the real one, untouched. Whatever you do from then on is the only difference between them. A small live picture shows the same ground in the other colony, and the chart shows what it was worth.
 
 ## The science behind it
 

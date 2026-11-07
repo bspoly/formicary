@@ -21,7 +21,7 @@ All 17 phases are built, plus a settings screen, world options, three map sizes,
 
 - Leafcutter farming is rival only. The player cannot play as leafcutters.
 - Nuptial flights found daughter colonies on the same map. There is no larger persistent world.
-- The strategy comparison is a second, unseen colony plotted on the charts, not two views side by side.
+- The strategy comparison shows the second colony as a small live picture beside the main view and on the charts. It is not a full split screen.
 - Army ants appear only in The swarm scenario.
 - Hands-off colonies mostly survive Crimson tide and The swarm, so both may be too easy.
 - No crowding or congestion rule in the spatial grid.

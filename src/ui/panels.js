@@ -141,6 +141,11 @@ function updateLive(app) {
     row('Waste in the nest', fmt(colony.waste)),
     row('Trust in your trails', pct(colony.brushTrust ?? 1)),
   );
+  const daughters = app.world.colonies.filter((d) => d.parent === 0 && !d.extinct);
+  if (daughters.length) {
+    const ants = daughters.reduce((sum, d) => sum + d.counts.workers + d.counts.soldiers, 0);
+    box.append(row('Daughter colonies', `${daughters.length}, with ${fmt(ants)} ants`));
+  }
   for (let t = 0; t < c.byTask.length; t++) {
     if (c.byTask[t] > 0) box.append(row(`  ${TASK_NAMES[t]}`, fmt(c.byTask[t])));
   }
