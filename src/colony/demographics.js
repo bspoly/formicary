@@ -22,6 +22,7 @@ const ALARM_DECAY = 0.985;
 const WASTE_PER_ANT_DAY = 0.05;
 const FUNGUS_GROWTH_PER_DAY = 0.35;
 const FUNGUS_YIELD = 0.75;
+const FARMING_PROVEN = 2;
 const FOOD_PER_STORE_CELL = 4;
 const OVERFLOW_SPOIL_FACTOR = 4;
 const HUMID_SPOIL_FACTOR = 1.5;
@@ -121,7 +122,8 @@ function growFungus(world, colony) {
   f.substrate -= used;
   f.biomass += used * FUNGUS_YIELD;
   colony.ledger.spoiled += used * (1 - FUNGUS_YIELD);
-  if (f.biomass > 2 && !colony.discoveries.fungus) {
+  // Judged by what gardeners have actually eaten, since they keep the standing crop small.
+  if ((f.harvested ?? 0) > FARMING_PROVEN && !colony.discoveries.fungus) {
     colony.discoveries.fungus = world.tick;
     world.chronicleEvents.push({ type: 'fungusFarming', colony: colony.id, tick: world.tick });
   }

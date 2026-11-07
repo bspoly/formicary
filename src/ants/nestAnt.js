@@ -57,6 +57,7 @@ import { rand } from '../sim/rng.js';
 import { reconsiderTask, surfaceWarmth } from './tasks.js';
 import { logHistory } from './pool.js';
 import { placeAnt } from './move.js';
+import { chooseDeparture, reportSite } from './recruitment.js';
 
 const NEST_SPEED = 1;
 const LOADED_SPEED = 0.8;
@@ -400,6 +401,7 @@ function stepFarm(world, i, nest) {
   const take = Math.min(FARM_RATE, f.biomass);
   if (take > 0) {
     f.biomass -= take;
+    f.harvested = (f.harvested ?? 0) + take;
     const keep = take * FARMER_SUBSTRATE_YIELD;
     colony.stores.wet += keep;
     colony.ledger.spoiled += take - keep;
@@ -562,6 +564,8 @@ export function enterNest(world, i, entrance) {
   if (world.tripLog && A.load[i] > 0) {
     world.tripLog.push({ tick: world.tick, kind: 'home', len: A.tripLen[i], id: A.target[i] });
   }
+  if (A.load[i] > 0 && A.loadType[i] <= L_SUBSTRATE && A.loadType[i] >= L_DRY)
+    reportSite(world, i, colony);
   A.tripLen[i] = 0;
   const type = A.loadType[i];
   if (type === L_DRY || type === L_WET) {
@@ -601,6 +605,6 @@ export function exitNest(world, i, state) {
   A.state[i] = state;
   A.timer[i] = 0;
   logHistory(world, i, 32 + state);
-  if (A.memQ[i] > 0) A.h[i] = Math.atan2(A.memY[i] - A.y[i], A.memX[i] - A.x[i]);
+  if (state === S_SEARCH && A.task[i] !== T_SCOUT) chooseDeparture(world, i, colony);
   else A.h[i] = rand(world.rng) * 2 * Math.PI;
 }

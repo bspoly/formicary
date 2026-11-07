@@ -35,6 +35,7 @@ export function createAntPool(capacity = MAX_ANTS) {
     memX: new Float32Array(n),
     memY: new Float32Array(n),
     memQ: new Float32Array(n),
+    memV: new Float32Array(n),
     homeX: new Float32Array(n),
     homeY: new Float32Array(n),
     steps: new Float32Array(n),

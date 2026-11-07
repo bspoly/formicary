@@ -71,9 +71,13 @@ const EXPERIMENTS = [
   },
 ];
 
+// A comma-separated list of ids runs only those experiments, and leaves EMERGENCE.md alone.
+const only = process.argv[2] ? new Set(process.argv[2].split(',')) : null;
+const chosen = EXPERIMENTS.filter((e) => !only || only.has(e.id));
+
 const results = await runParallel(
   new URL('./lib/emergencerun.js', import.meta.url).href,
-  EXPERIMENTS.map((e) => ({ id: e.id })),
+  chosen.map((e) => ({ id: e.id })),
   { onResult: (r) => console.log(`${r.pass ? 'PASS' : 'FAIL'}  ${r.id}: ${r.summary}`) },
 );
 
@@ -85,20 +89,23 @@ const lines = [
   '| Behaviour | Result | Measured |',
   '| --- | --- | --- |',
 ];
-EXPERIMENTS.forEach((e, k) =>
+chosen.forEach((e, k) =>
   lines.push(`| ${e.title} | ${results[k].pass ? 'Emerges' : 'FAILS'} | ${results[k].summary} |`),
 );
 lines.push('', '## Method', '');
-for (const e of EXPERIMENTS) lines.push(`- **${e.title}.** ${e.how}`);
+for (const e of chosen) lines.push(`- **${e.title}.** ${e.how}`);
 lines.push('', '## Mechanism and what had to change', '');
 lines.push(
   '- **Shortest paths** come from deposits that weaken with distance from the landmark, so shorter trips lay more chemical and complete more often. Early versions failed behind concave walls until wall following became committed (Bug2) and trail direction came from path integration. Those were changes to rules, not to numbers.',
-  '- **Lanes** come from two asymmetries after Couzin and Franks (2003): laden ants turn less, and unladen ants give way to them.',
+  '- **Re-routing** failed on the first audit: deliveries fell by three quarters after a wall appeared and never recovered. Sensors read scent straight through rock, so ants pressed against the wall, smelling the trail on the far side. Sensors now need a clear line. Scent does not pass through stone.',
+  '- **Source switching** failed on the first audit: 45% from the better source. Tuning the choice at the door only traded switching against path quality, because the trouble was the rule itself: nothing told an ant that something better existed. Foragers now report the value of each trip (quality per tick) when they get home, and a departing ant that hears of something better than it remembers adopts that site (after Seeley, and Detrain and Deneubourg). A few restless ants also set aside what they know and explore, which is how a new source is found at all.',
+  '- **Lanes** come from two asymmetries after Couzin and Franks (2003): laden ants turn less, and unladen ants give way to them. On the first audit lanes were only 6% wider for outbound ants, because trail steering pulled them straight back to the centre. Giving way now suspends trail steering for a moment.',
+  '- **Fungus farming** looked absent on the first audit (0 of 12), but the behaviour was there: gardeners harvest so fast that the standing crop never reached the level the discovery checked for. It now counts what has been harvested.',
   '- **Bridging** comes from a single rule: an ant at the edge of water, with a reason to cross, may step on and hold on. It lets go when traffic stops.',
   '- **Division of labour** comes from response thresholds, age, and stimuli that fall as more ants do a job. There is one function that changes a task, and a test scans the source to keep it so.',
   '- **Tandem running** only happens in small colonies, where trails are too faint to work. It fades without anyone turning it off, as trails take over and few ants are left without a memory of food.',
 );
-writeFileSync(new URL('../EMERGENCE.md', import.meta.url), lines.join('\n') + '\n');
+if (!only) writeFileSync(new URL('../EMERGENCE.md', import.meta.url), lines.join('\n') + '\n');
 const failed = results.filter((r) => !r.pass);
 console.log(`\n${results.length - failed.length} of ${results.length} behaviours emerge.`);
 if (failed.length) process.exitCode = 1;

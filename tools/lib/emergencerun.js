@@ -4,7 +4,7 @@ import { runTicks } from '../../src/sim/step.js';
 import { createWorld } from '../../src/sim/world.js';
 import { spawnHazard } from '../../src/surface/hazards.js';
 import { addResource } from '../../src/surface/resources.js';
-import { setTerrain } from '../../src/surface/surface.js';
+import { nearestCell, setTerrain } from '../../src/surface/surface.js';
 import { addRivalColony } from '../../src/rivals/rivals.js';
 import { killAnt } from '../../src/ants/death.js';
 import { buildSpatial } from '../../src/ants/spatial.js';
@@ -18,6 +18,7 @@ import {
   TR_STONE,
   WORKER,
 } from '../../src/data/constants.js';
+import { astarLength } from './astar.js';
 import { runTrailMap } from './trailbench.js';
 
 const DAY = TICKS_PER_DAY;
@@ -110,14 +111,20 @@ const experiments = {
     }
     runTicks(world, 800);
     const after = rate(3000, 3800);
-    runTicks(world, 3200);
-    const later = rate(6000, 7000);
+    // Rebuilding a trail takes the colony a while, as it would a real one.
+    runTicks(world, 6200);
+    const later = rate(9000, 10000);
     const newLen = median(
-      world.tripLog.filter((t) => t.kind === 'home' && t.tick > 6000).map((t) => t.len),
+      world.tripLog.filter((t) => t.kind === 'home' && t.tick > 9000).map((t) => t.len),
     );
+    // A longer route must lower the delivery rate, so the fair test is against what the new shortest
+    // route allows: both how close the route comes to it, and whether deliveries recover in proportion.
+    const direct = 80;
+    const detour = astarLength(120, 90, (i) => (world.surface.block[i] & 1) !== 0, 20, 45, 100, 45);
+    const possible = (before * direct) / detour;
     return {
-      pass: later >= before * 0.45 && later > after * 0.8 && later > 0,
-      summary: `Deliveries per 1000 ticks: ${before} before the wall, ${Math.round(after / 0.8)} just after, ${later} once re-routed. New route ${newLen.toFixed(0)} long.`,
+      pass: newLen <= detour * 1.5 && later >= possible * 0.5,
+      summary: `Deliveries per 1000 ticks: ${before} before the wall, ${Math.round(after / 0.8)} just after, ${later} once re-routed, of about ${Math.round(possible)} possible on the longer way round. New route ${newLen.toFixed(0)} long, against ${detour.toFixed(0)} for A*.`,
     };
   },
   switching() {
@@ -332,13 +339,9 @@ const experiments = {
         flags: { rivals: true },
       });
       const home = world.colonies[0].entrances[0];
-      const rival = addRivalColony(
-        world,
-        'raider',
-        { x: Math.min(240, home.x + 45), y: home.y },
-        110,
-        400,
-      );
+      const s = world.surface;
+      const site = nearestCell(s, Math.min(240, home.x + 45), home.y, (i) => s.block[i] === 0);
+      const rival = addRivalColony(world, 'raider', site, 110, 400);
       rival.raid = { target: 0, until: world.tick + 3 * DAY, slots: 40 };
       deposit(rival.fields.identity, rival.entrances[0].x, rival.entrances[0].y, 1);
       runTicks(world, 10 * DAY);

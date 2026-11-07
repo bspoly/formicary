@@ -30,6 +30,7 @@ import {
 } from './move.js';
 import { takeFromResource } from '../surface/resources.js';
 import { enterNest } from './nestAnt.js';
+import { chooseDeparture, reportSite } from './recruitment.js';
 import { reconsiderTask } from './tasks.js';
 import { joinGroupCarry, tryBridge, tryStartTandem } from './surfaceAnt.js';
 
@@ -74,6 +75,9 @@ const SIP_AMOUNT = 0.35;
 const TRUST_GAIN = 0.01;
 const TRUST_LOSS = 0.998;
 const TRUST_MIN = 0.25;
+const GIVE_WAY_TICKS = 3;
+const PAINT_FOLLOW_MIN = 0.2;
+const FORGET_AT_WALL = 0.25;
 
 const decayed = (world, steps) =>
   world.params.depositBase * Math.exp(-steps / world.params.depositDecay);
@@ -96,8 +100,10 @@ function avoidOncoming(world, i) {
     const dx = A.x[j] - xi;
     const dy = A.y[j] - yi;
     if (dx * cosH + dy * sinH <= 0) return false;
-    // Turn away from the side the other ant is on.
+    // Turn away from the side the other ant is on, and briefly stop following the scent. Otherwise
+    // the trail pulls it straight back to the centre, and giving way leaves no lasting mark.
     A.h[i] = hi + (dx * -sinH + dy * cosH > 0 ? -AVOID_TURN : AVOID_TURN);
+    A.timer[i] = GIVE_WAY_TICKS;
     return true;
   });
 }
@@ -186,7 +192,8 @@ function chemicalBias(world, i, colony) {
   const li = ly * w + lx;
   const ri = ry * w + rx;
   const f = world.fields;
-  const trust = colony.brushTrust ?? 1;
+  // Only the player paints, and only for their own colony. Repellent and danger trouble everyone.
+  const trust = colony.id === 0 ? (colony.brushTrust ?? 1) : 0;
   const left = f.attract.a[li] * trust - f.repel.a[li] - f.danger.a[li] * DANGER_WEIGHT;
   const right = f.attract.a[ri] * trust - f.repel.a[ri] - f.danger.a[ri] * DANGER_WEIGHT;
   let turn = (right - left) * BRUSH_GAIN;
@@ -246,6 +253,9 @@ export function stepSearch(world, i) {
   } else if (scout) {
     // Scouts ignore trails on purpose. They are why the colony ever finds anything new.
     A.h[i] += (rand(world.rng) - 0.5) * p.turnNoise * SCOUT_NOISE;
+  } else if (A.timer[i] > 0) {
+    A.timer[i]--;
+    guided = true;
   } else {
     const trail = steerByField(world, i, colony.fields.food.a, s.w, s.h);
     guided = trail >= TRAIL_PRESENT;
@@ -254,14 +264,18 @@ export function stepSearch(world, i) {
       const rec = steerByField(world, i, colony.fields.recruit.a, s.w, s.h);
       guided = rec >= RECRUIT_MIN;
     }
+    // A painted trail is followed like a real one, by as many ants as still trust the painter.
+    if (!guided && colony.id === 0 && rand(world.rng) < (colony.brushTrust ?? 1)) {
+      guided = steerByField(world, i, world.fields.attract.a, s.w, s.h) >= PAINT_FOLLOW_MIN;
+    }
     if (!guided && A.memQ[i] > 0 && A.wall[i] === 0) {
       const dx = A.memX[i] - x;
       const dy = A.memY[i] - y;
       if (dx * dx + dy * dy < MEMORY_REACHED * MEMORY_REACHED) A.memQ[i] = 0;
       else A.h[i] += angleDiff(Math.atan2(dy, dx), A.h[i]) * MEMORY_PULL;
     }
-    chemicalBias(world, i, colony);
   }
+  if (!canEat) chemicalBias(world, i, colony);
   A.h[i] += (rand(world.rng) - 0.5) * p.turnNoise * A.noise[i];
   avoidOncoming(world, i);
 
@@ -284,6 +298,10 @@ export function stepSearch(world, i) {
   }
   if (waterEdge(world, i, canEat, guided)) return;
   stepForward(world, i, speed, undefined, colony.fields.food.a);
+  // A remembered straight line that runs into a wall is no use. Time to look around instead.
+  if (!guided && A.wall[i] === WALL_MEMORY && A.memQ[i] > 0 && rand(world.rng) < FORGET_AT_WALL) {
+    A.memQ[i] = 0;
+  }
 }
 
 /** Going home, with or without food. Laden ants lay the food trail on the way. */
@@ -316,8 +334,11 @@ export function stepReturn(world, i) {
     A.h[i] = Math.atan2(dy, dx);
   } else {
     const trail = steerByField(world, i, colony.fields.home.a, s.w, s.h, turn);
-    if (trail >= TRAIL_STRONG) A.wall[i] = 0;
-    else if (A.wall[i] > 0 && d2 >= (A.wallD[i] - 1) * (A.wallD[i] - 1)) A.wall[i] = WALL_MEMORY;
+    // A strong trail lets the commitment lapse by itself. Dropping it at once would turn the ant
+    // straight back into any new obstacle lying across an old trail, again and again.
+    if (trail < TRAIL_STRONG && A.wall[i] > 0 && d2 >= (A.wallD[i] - 1) * (A.wallD[i] - 1)) {
+      A.wall[i] = WALL_MEMORY;
+    }
     if (A.wall[i] === 0) {
       const k = trail > TRAIL_PRESENT ? p.vectorWeight * VECTOR_ON_TRAIL : VECTOR_NO_TRAIL;
       A.h[i] += angleDiff(Math.atan2(dy, dx), A.h[i]) * k;
@@ -364,6 +385,7 @@ function arriveAbstractHome(world, i) {
     if (world.tripLog) {
       world.tripLog.push({ tick: world.tick, kind: 'home', len: A.tripLen[i], id: A.target[i] });
     }
+    reportSite(world, i, colony);
     colony.stores.dry += A.load[i];
     A.load[i] = 0;
     A.loadType[i] = L_NONE;
@@ -397,9 +419,6 @@ export function leaveAbstractHome(world, i) {
   A.tripLen[i] = 0;
   A.wall[i] = 0;
   A.timer[i] = 0;
-  if (A.memQ[i] > 0 && lineClear(world.surface, A.x[i], A.y[i], A.memX[i], A.memY[i])) {
-    A.h[i] = Math.atan2(A.memY[i] - A.y[i], A.memX[i] - A.x[i]);
-  } else {
-    A.h[i] = rand(world.rng) * 2 * Math.PI;
-  }
+  if (next === S_SEARCH && task !== T_SCOUT) chooseDeparture(world, i, colony);
+  else A.h[i] = rand(world.rng) * 2 * Math.PI;
 }

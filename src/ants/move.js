@@ -132,9 +132,31 @@ export function stepForward(world, i, speed, mask = BLOCK_SOLID | BLOCK_WATER, g
 }
 
 /**
+ * Reads a field ahead of an ant. Scent does not pass through rock, so a sensor that reaches across
+ * something solid reads nothing. Without this an ant presses against a wall, smelling the trail on
+ * the far side of it, and never goes round.
+ */
+export function senseAlong(a, block, fw, fh, x, y, heading, dist) {
+  const c = cosOf(heading);
+  const s = sinOf(heading);
+  const sx = (x + c * dist) | 0;
+  const sy = (y + s * dist) | 0;
+  if (sx < 0 || sy < 0 || sx >= fw || sy >= fh) return 0;
+  if (block[sy * fw + sx] & BLOCK_SOLID) return 0;
+  // Two points along the way are enough to catch even a one-cell barrier at this range.
+  const x1 = (x + (c * dist) / 3) | 0;
+  const y1 = (y + (s * dist) / 3) | 0;
+  if (block[y1 * fw + x1] & BLOCK_SOLID) return 0;
+  const x2 = (x + (c * dist * 2) / 3) | 0;
+  const y2 = (y + (s * dist * 2) / 3) | 0;
+  if (block[y2 * fw + x2] & BLOCK_SOLID) return 0;
+  return a[sy * fw + sx];
+}
+
+/**
  * Steers along a chemical field using the Deneubourg choice function,
  * P(i) = (k + c_i)^2 / sum (k + c_j)^2. Returns the strongest concentration sensed, so the caller
- * can decide whether the ant is on a trail at all. Solid sensors read as nothing.
+ * can decide whether the ant is on a trail at all.
  */
 export function steerByField(world, i, a, fw, fh, turnScale = 1) {
   const A = world.ants;
@@ -145,16 +167,11 @@ export function steerByField(world, i, a, fw, fh, turnScale = 1) {
   const ang = p.senseAngle;
   const dist = p.senseDist;
   const k = p.senseK;
+  const block = world.surface.block;
 
-  const lx = (x + cosOf(h - ang) * dist) | 0;
-  const ly = (y + sinOf(h - ang) * dist) | 0;
-  const fx = (x + cosOf(h) * dist) | 0;
-  const fy = (y + sinOf(h) * dist) | 0;
-  const rx = (x + cosOf(h + ang) * dist) | 0;
-  const ry = (y + sinOf(h + ang) * dist) | 0;
-  const L = lx >= 0 && ly >= 0 && lx < fw && ly < fh ? a[ly * fw + lx] : 0;
-  const F = fx >= 0 && fy >= 0 && fx < fw && fy < fh ? a[fy * fw + fx] : 0;
-  const R = rx >= 0 && ry >= 0 && rx < fw && ry < fh ? a[ry * fw + rx] : 0;
+  const L = senseAlong(a, block, fw, fh, x, y, h - ang, dist);
+  const F = senseAlong(a, block, fw, fh, x, y, h, dist);
+  const R = senseAlong(a, block, fw, fh, x, y, h + ang, dist);
   const best = L > F ? (L > R ? L : R) : F > R ? F : R;
   if (best <= 0) return 0;
 

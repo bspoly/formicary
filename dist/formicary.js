@@ -653,6 +653,7 @@
       memX: new Float32Array(n),
       memY: new Float32Array(n),
       memQ: new Float32Array(n),
+      memV: new Float32Array(n),
       homeX: new Float32Array(n),
       homeY: new Float32Array(n),
       steps: new Float32Array(n),
@@ -1976,6 +1977,21 @@
     A.h[i] = h + Math.PI;
     return false;
   }
+  function senseAlong(a, block, fw, fh, x, y, heading, dist) {
+    const c = cosOf(heading);
+    const s = sinOf(heading);
+    const sx = x + c * dist | 0;
+    const sy = y + s * dist | 0;
+    if (sx < 0 || sy < 0 || sx >= fw || sy >= fh) return 0;
+    if (block[sy * fw + sx] & BLOCK_SOLID) return 0;
+    const x1 = x + c * dist / 3 | 0;
+    const y1 = y + s * dist / 3 | 0;
+    if (block[y1 * fw + x1] & BLOCK_SOLID) return 0;
+    const x2 = x + c * dist * 2 / 3 | 0;
+    const y2 = y + s * dist * 2 / 3 | 0;
+    if (block[y2 * fw + x2] & BLOCK_SOLID) return 0;
+    return a[sy * fw + sx];
+  }
   function steerByField(world, i, a, fw, fh, turnScale = 1) {
     const A = world.ants;
     const p = world.params;
@@ -1985,15 +2001,10 @@
     const ang = p.senseAngle;
     const dist = p.senseDist;
     const k = p.senseK;
-    const lx = x + cosOf(h - ang) * dist | 0;
-    const ly = y + sinOf(h - ang) * dist | 0;
-    const fx = x + cosOf(h) * dist | 0;
-    const fy = y + sinOf(h) * dist | 0;
-    const rx = x + cosOf(h + ang) * dist | 0;
-    const ry = y + sinOf(h + ang) * dist | 0;
-    const L = lx >= 0 && ly >= 0 && lx < fw && ly < fh ? a[ly * fw + lx] : 0;
-    const F = fx >= 0 && fy >= 0 && fx < fw && fy < fh ? a[fy * fw + fx] : 0;
-    const R = rx >= 0 && ry >= 0 && rx < fw && ry < fh ? a[ry * fw + rx] : 0;
+    const block = world.surface.block;
+    const L = senseAlong(a, block, fw, fh, x, y, h - ang, dist);
+    const F = senseAlong(a, block, fw, fh, x, y, h, dist);
+    const R = senseAlong(a, block, fw, fh, x, y, h + ang, dist);
     const best = L > F ? L > R ? L : R : F > R ? F : R;
     if (best <= 0) return 0;
     const wL = (k + L) * (k + L);
@@ -2004,6 +2015,97 @@
     if (t < wL) A.h[i] = h - turn;
     else if (t >= wL + wF) A.h[i] = h + turn;
     return best;
+  }
+
+  // src/ants/recruitment.js
+  var REPORT_SLOTS = 16;
+  var REPORT_LIFETIME = 900;
+  var TRIP_OVERHEAD = 20;
+  var SWITCH_MARGIN = 1.15;
+  var HEED_CHANCE = 0.7;
+  var DOOR_RING = 8;
+  var DOOR_DIRECTIONS = 12;
+  var DOOR_WEIGHTS = new Float64Array(DOOR_DIRECTIONS);
+  var DOOR_NO_TRAIL = 0.05;
+  var EXPLORE_CHANCE = 0.06;
+  var MEMORY_LEAN = 0.3;
+  var PAINT_CURIOSITY = 0.3;
+  var PAINT_NOTICED = 0.5;
+  function reportSite(world, i, colony) {
+    const A = world.ants;
+    const value = A.loadQ[i] / (A.tripLen[i] + TRIP_OVERHEAD);
+    A.memV[i] = value;
+    colony.reports ?? (colony.reports = []);
+    colony.reportAt ?? (colony.reportAt = 0);
+    const entry = { x: A.memX[i], y: A.memY[i], q: A.memQ[i], v: value, t: world.tick };
+    if (colony.reports.length < REPORT_SLOTS) colony.reports.push(entry);
+    else colony.reports[colony.reportAt] = entry;
+    colony.reportAt = (colony.reportAt + 1) % REPORT_SLOTS;
+  }
+  function listenForNews(world, i, colony) {
+    const A = world.ants;
+    const reports = colony.reports;
+    if (!reports || !reports.length || rand(world.rng) >= HEED_CHANCE) return;
+    const r = reports[Math.floor(rand(world.rng) * reports.length)];
+    if (world.tick - r.t > REPORT_LIFETIME) return;
+    const own = A.memQ[i] > 0 ? A.memV[i] : 0;
+    if (r.v <= own * SWITCH_MARGIN) return;
+    A.memX[i] = r.x;
+    A.memY[i] = r.y;
+    A.memQ[i] = r.q;
+    A.memV[i] = r.v;
+    colony.stats.recruited = (colony.stats.recruited ?? 0) + 1;
+  }
+  function headingFromScent(world, i, field, minimum) {
+    const A = world.ants;
+    const s = world.surface;
+    const k = world.params.senseK;
+    let total = 0;
+    let scent = 0;
+    for (let d = 0; d < DOOR_DIRECTIONS; d++) {
+      const a = d / DOOR_DIRECTIONS * 2 * Math.PI;
+      const c = senseAlong(field, s.block, s.w, s.h, A.x[i], A.y[i], a, DOOR_RING);
+      scent += c;
+      DOOR_WEIGHTS[d] = (k + c) * (k + c);
+      total += DOOR_WEIGHTS[d];
+    }
+    if (scent < minimum) return null;
+    let t = rand(world.rng) * total;
+    let pick3 = 0;
+    for (; pick3 < DOOR_DIRECTIONS - 1; pick3++) {
+      t -= DOOR_WEIGHTS[pick3];
+      if (t <= 0) break;
+    }
+    return pick3 / DOOR_DIRECTIONS * 2 * Math.PI;
+  }
+  function curiousAboutPaint(world, i, colony) {
+    if (colony.id !== 0 || rand(world.rng) >= PAINT_CURIOSITY * (colony.brushTrust ?? 1))
+      return false;
+    const heading = headingFromScent(world, i, world.fields.attract.a, PAINT_NOTICED);
+    if (heading === null) return false;
+    world.ants.h[i] = heading;
+    world.ants.memQ[i] = 0;
+    return true;
+  }
+  function chooseDeparture(world, i, colony) {
+    const A = world.ants;
+    if (rand(world.rng) < EXPLORE_CHANCE * A.noise[i]) {
+      A.memQ[i] = 0;
+      A.h[i] = rand(world.rng) * 2 * Math.PI;
+      return;
+    }
+    if (curiousAboutPaint(world, i, colony)) return;
+    listenForNews(world, i, colony);
+    const x = A.x[i];
+    const y = A.y[i];
+    if (A.memQ[i] > 0 && lineClear(world.surface, x, y, A.memX[i], A.memY[i], BLOCK_SOLID)) {
+      A.h[i] = Math.atan2(A.memY[i] - y, A.memX[i] - x);
+      return;
+    }
+    A.h[i] = headingFromScent(world, i, colony.fields.food.a, DOOR_NO_TRAIL) ?? rand(world.rng) * 2 * Math.PI;
+    if (A.memQ[i] > 0) {
+      A.h[i] += angleDiff(Math.atan2(A.memY[i] - y, A.memX[i] - x), A.h[i]) * MEMORY_LEAN;
+    }
   }
 
   // src/ants/nestAnt.js
@@ -2310,6 +2412,7 @@
     const take = Math.min(FARM_RATE, f.biomass);
     if (take > 0) {
       f.biomass -= take;
+      f.harvested = (f.harvested ?? 0) + take;
       const keep = take * FARMER_SUBSTRATE_YIELD;
       colony.stores.wet += keep;
       colony.ledger.spoiled += take - keep;
@@ -2460,6 +2563,8 @@
     if (world.tripLog && A.load[i] > 0) {
       world.tripLog.push({ tick: world.tick, kind: "home", len: A.tripLen[i], id: A.target[i] });
     }
+    if (A.load[i] > 0 && A.loadType[i] <= L_SUBSTRATE && A.loadType[i] >= L_DRY)
+      reportSite(world, i, colony);
     A.tripLen[i] = 0;
     const type = A.loadType[i];
     if (type === L_DRY || type === L_WET) {
@@ -2494,7 +2599,7 @@
     A.state[i] = state;
     A.timer[i] = 0;
     logHistory(world, i, 32 + state);
-    if (A.memQ[i] > 0) A.h[i] = Math.atan2(A.memY[i] - A.y[i], A.memX[i] - A.x[i]);
+    if (state === S_SEARCH && A.task[i] !== T_SCOUT) chooseDeparture(world, i, colony);
     else A.h[i] = rand(world.rng) * 2 * Math.PI;
   }
 
@@ -3551,6 +3656,7 @@
   var WASTE_PER_ANT_DAY = 0.05;
   var FUNGUS_GROWTH_PER_DAY = 0.35;
   var FUNGUS_YIELD = 0.75;
+  var FARMING_PROVEN = 2;
   var FOOD_PER_STORE_CELL = 4;
   var OVERFLOW_SPOIL_FACTOR = 4;
   var HUMID_SPOIL_FACTOR = 1.5;
@@ -3645,7 +3751,7 @@
     f.substrate -= used;
     f.biomass += used * FUNGUS_YIELD;
     colony.ledger.spoiled += used * (1 - FUNGUS_YIELD);
-    if (f.biomass > 2 && !colony.discoveries.fungus) {
+    if ((f.harvested ?? 0) > FARMING_PROVEN && !colony.discoveries.fungus) {
       colony.discoveries.fungus = world.tick;
       world.chronicleEvents.push({ type: "fungusFarming", colony: colony.id, tick: world.tick });
     }
@@ -6244,6 +6350,9 @@
   var TRUST_GAIN = 0.01;
   var TRUST_LOSS = 0.998;
   var TRUST_MIN = 0.25;
+  var GIVE_WAY_TICKS = 3;
+  var PAINT_FOLLOW_MIN = 0.2;
+  var FORGET_AT_WALL = 0.25;
   var decayed = (world, steps) => world.params.depositBase * Math.exp(-steps / world.params.depositDecay);
   function avoidOncoming(world, i) {
     const A = world.ants;
@@ -6260,6 +6369,7 @@
       const dy = A.y[j] - yi;
       if (dx * cosH + dy * sinH <= 0) return false;
       A.h[i] = hi + (dx * -sinH + dy * cosH > 0 ? -AVOID_TURN : AVOID_TURN);
+      A.timer[i] = GIVE_WAY_TICKS;
       return true;
     });
   }
@@ -6331,7 +6441,7 @@
     const li = ly * w + lx;
     const ri = ry * w + rx;
     const f = world.fields;
-    const trust = colony.brushTrust ?? 1;
+    const trust = colony.id === 0 ? colony.brushTrust ?? 1 : 0;
     const left = f.attract.a[li] * trust - f.repel.a[li] - f.danger.a[li] * DANGER_WEIGHT;
     const right = f.attract.a[ri] * trust - f.repel.a[ri] - f.danger.a[ri] * DANGER_WEIGHT;
     let turn = (right - left) * BRUSH_GAIN;
@@ -6380,6 +6490,9 @@
       guided = true;
     } else if (scout) {
       A.h[i] += (rand(world.rng) - 0.5) * p.turnNoise * SCOUT_NOISE;
+    } else if (A.timer[i] > 0) {
+      A.timer[i]--;
+      guided = true;
     } else {
       const trail = steerByField(world, i, colony.fields.food.a, s.w, s.h);
       guided = trail >= TRAIL_PRESENT;
@@ -6388,14 +6501,17 @@
         const rec = steerByField(world, i, colony.fields.recruit.a, s.w, s.h);
         guided = rec >= RECRUIT_MIN;
       }
+      if (!guided && colony.id === 0 && rand(world.rng) < (colony.brushTrust ?? 1)) {
+        guided = steerByField(world, i, world.fields.attract.a, s.w, s.h) >= PAINT_FOLLOW_MIN;
+      }
       if (!guided && A.memQ[i] > 0 && A.wall[i] === 0) {
         const dx = A.memX[i] - x;
         const dy = A.memY[i] - y;
         if (dx * dx + dy * dy < MEMORY_REACHED * MEMORY_REACHED) A.memQ[i] = 0;
         else A.h[i] += angleDiff(Math.atan2(dy, dx), A.h[i]) * MEMORY_PULL;
       }
-      chemicalBias(world, i, colony);
     }
+    if (!canEat) chemicalBias(world, i, colony);
     A.h[i] += (rand(world.rng) - 0.5) * p.turnNoise * A.noise[i];
     avoidOncoming(world, i);
     if (!colony.immortal && colony.counts.workers < TANDEM_SMALL_COLONY && A.memQ[i] > 0 && A.steps[i] < 4) {
@@ -6410,6 +6526,9 @@
     }
     if (waterEdge(world, i, canEat, guided)) return;
     stepForward(world, i, speed, void 0, colony.fields.food.a);
+    if (!guided && A.wall[i] === WALL_MEMORY && A.memQ[i] > 0 && rand(world.rng) < FORGET_AT_WALL) {
+      A.memQ[i] = 0;
+    }
   }
   function stepReturn(world, i) {
     const { ants: A, params: p, surface: s } = world;
@@ -6437,8 +6556,9 @@
       A.h[i] = Math.atan2(dy, dx);
     } else {
       const trail = steerByField(world, i, colony.fields.home.a, s.w, s.h, turn);
-      if (trail >= TRAIL_STRONG) A.wall[i] = 0;
-      else if (A.wall[i] > 0 && d2 >= (A.wallD[i] - 1) * (A.wallD[i] - 1)) A.wall[i] = WALL_MEMORY;
+      if (trail < TRAIL_STRONG && A.wall[i] > 0 && d2 >= (A.wallD[i] - 1) * (A.wallD[i] - 1)) {
+        A.wall[i] = WALL_MEMORY;
+      }
       if (A.wall[i] === 0) {
         const k = trail > TRAIL_PRESENT ? p.vectorWeight * VECTOR_ON_TRAIL : VECTOR_NO_TRAIL;
         A.h[i] += angleDiff(Math.atan2(dy, dx), A.h[i]) * k;
@@ -6480,6 +6600,7 @@
       if (world.tripLog) {
         world.tripLog.push({ tick: world.tick, kind: "home", len: A.tripLen[i], id: A.target[i] });
       }
+      reportSite(world, i, colony);
       colony.stores.dry += A.load[i];
       A.load[i] = 0;
       A.loadType[i] = L_NONE;
@@ -6511,11 +6632,8 @@
     A.tripLen[i] = 0;
     A.wall[i] = 0;
     A.timer[i] = 0;
-    if (A.memQ[i] > 0 && lineClear(world.surface, A.x[i], A.y[i], A.memX[i], A.memY[i])) {
-      A.h[i] = Math.atan2(A.memY[i] - A.y[i], A.memX[i] - A.x[i]);
-    } else {
-      A.h[i] = rand(world.rng) * 2 * Math.PI;
-    }
+    if (next === S_SEARCH && task !== T_SCOUT) chooseDeparture(world, i, colony);
+    else A.h[i] = rand(world.rng) * 2 * Math.PI;
   }
 
   // src/ants/brain.js
