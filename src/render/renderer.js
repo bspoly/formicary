@@ -23,9 +23,12 @@ import {
   paintSurfaceHeatmap,
 } from './heatmap.js';
 import { drawHazard, drawResource } from './sprites.js';
-import { renderSoil, renderTerrain } from './textures.js';
+import { makeGrainTile, renderSoil, renderTerrain } from './textures.js';
 
 const TERRAIN_SCALE = 6;
+const NEST_ANT_SCALE = 0.72;
+const GRAIN_FROM_ZOOM = 7;
+const GRAIN_ALPHA = 0.3;
 const SOIL_SCALE = 6;
 const OVERLAY_PERIOD_FRAMES = 8;
 const HEAT_PERIOD_FRAMES = 12;
@@ -154,6 +157,7 @@ function renderSurface(r, world) {
   const s = world.surface;
   if (r.frame % OVERLAY_PERIOD_FRAMES === 0) paintGroundOverlay(r.ground, world);
   drawGroundImage(ctx, r, r.ground.canvas, world, view);
+  drawGrain(r, ctx, view);
   drawBarriers(ctx, s, view);
 
   if (r.heatmap !== 'none') {
@@ -184,6 +188,19 @@ function renderSurface(r, world) {
   drawCorpses(ctx, world, view, 0);
   if (!r.terrarium) drawGhost(r, ctx, view);
   atmosphere(r, world);
+}
+
+/** Fine detail at macro range, fixed to the ground so that it pans with it. */
+function drawGrain(r, ctx, view) {
+  if (view.z < GRAIN_FROM_ZOOM) return;
+  r.grain = r.grain ?? ctx.createPattern(makeGrainTile(), 'repeat');
+  r.grain.setTransform(new DOMMatrix().translate(view.ox, view.oy).scale(view.z / GRAIN_FROM_ZOOM));
+  ctx.save();
+  ctx.globalCompositeOperation = 'overlay';
+  ctx.globalAlpha = Math.min(GRAIN_ALPHA, (view.z - GRAIN_FROM_ZOOM) * 0.1);
+  ctx.fillStyle = r.grain;
+  ctx.fillRect(0, 0, view.w, view.h);
+  ctx.restore();
 }
 
 function drawBarriers(ctx, s, view) {
@@ -376,6 +393,17 @@ function drawRain(r, weather) {
   ctx.stroke();
 }
 
+function touchesAir(nest, i) {
+  const { w, soil } = nest;
+  const x = i % w;
+  return (
+    (x > 0 && soil[i - 1] === 0) ||
+    (x < w - 1 && soil[i + 1] === 0) ||
+    (i >= w && soil[i - w] === 0) ||
+    (i + w < soil.length && soil[i + w] === 0)
+  );
+}
+
 /** The air cells as a small image. Smoothing it up gives the tunnels soft, organic edges. */
 function paintAir(r, nest) {
   const px = r.air.img.data;
@@ -399,6 +427,13 @@ function paintAir(r, nest) {
         px[j + 2] = 16;
       }
       px[j + 3] = 255;
+    } else if (touchesAir(nest, i)) {
+      // Soil touching air is drawn part dark. Tunnels are one cell wide in the sim, and this gives
+      // them a believable width and an edge of shadow, as the eye expects of a hole in the earth.
+      px[j] = 30;
+      px[j + 1] = 19;
+      px[j + 2] = 12;
+      px[j + 3] = 130;
     } else if (nest.plan[i] > 0) {
       px[j] = 180;
       px[j + 1] = 140;
@@ -431,6 +466,7 @@ function renderNest(r, world) {
     oy: r.height / 2 - cam.y * cam.z,
     w: r.width,
     h: r.height,
+    antScale: NEST_ANT_SCALE,
   };
   // Sky above ground, with the hour and the season in it.
   const light = daylight(world.tick);
@@ -452,7 +488,9 @@ function renderNest(r, world) {
   for (let x = 0; x < nest.w; x += 0.33) {
     const sx = x * view.z + view.ox;
     if (sx < 0 || sx > r.width) continue;
-    const blade = (Math.sin(x * 57.3) * 0.5 + 0.5) * view.z * 1.5 + view.z * 0.4;
+    // Blade heights from a hash of the position. A plain sine here beats against the spacing.
+    const roll = Math.sin(Math.floor(x * 3) * 12.9898) * 43758.5453;
+    const blade = (roll - Math.floor(roll)) * view.z * 1.5 + view.z * 0.4;
     ctx.moveTo(sx, view.oy - view.z * 0.4);
     ctx.lineTo(
       sx + Math.sin(world.tick * 0.02 + x) * view.z * 0.2 * (1 + world.weather.windX),

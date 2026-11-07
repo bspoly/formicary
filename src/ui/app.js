@@ -1,6 +1,7 @@
 // The application: game loop, menus, and wiring between the sim, the renderer and the DOM.
 import { createAudio, updateAudio, resumeAudio, toggleMute } from '../audio/audio.js';
 import { createScenarioWorld } from '../player/campaign.js';
+import { spawnHazard } from '../surface/hazards.js';
 import { attachWorld, createRenderer, renderFrame, resizeRenderer } from '../render/renderer.js';
 import {
   cloneWorld,
@@ -56,7 +57,9 @@ export function startApp() {
     pointer: null,
     scenario: null,
   };
+  // For the browser playtest, and for anyone curious in the console.
   window.__formicary = app;
+  app.debug = { spawnHazard };
 
   app.newGame = (opts) => beginWorld(app, () => createWorld(opts), opts.mode ?? 'sandbox');
   app.newScenario = (id, seed) => beginWorld(app, () => createScenarioWorld(id, seed), 'campaign');

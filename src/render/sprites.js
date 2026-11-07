@@ -210,35 +210,53 @@ export function drawHazard(ctx, h, zoom, tick) {
       break;
     }
     case 'lizard': {
-      ctx.fillStyle = '#5f6e3c';
-      ctx.beginPath();
-      ctx.ellipse(0, 0, size, size * 0.3, 0, 0, 6.3);
-      ctx.fill();
-      ctx.beginPath();
-      ctx.moveTo(-size * 0.8, -size * 0.12);
-      ctx.quadraticCurveTo(-size * 1.5, Math.sin(tick * 0.2) * size * 0.25, -size * 2.1, 0);
-      ctx.quadraticCurveTo(
-        -size * 1.5,
-        Math.sin(tick * 0.2) * size * 0.25,
-        -size * 0.8,
-        size * 0.12,
-      );
-      ctx.fill();
-      ctx.beginPath();
-      ctx.ellipse(size * 1.05, 0, size * 0.28, size * 0.2, 0, 0, 6.3);
-      ctx.fill();
+      const sway = Math.sin(tick * 0.2);
+      // Four splayed legs with toes, a long tapering tail, and a body with a back stripe.
+      ctx.strokeStyle = '#46552b';
+      ctx.lineWidth = Math.max(1, zoom * 0.45);
+      ctx.lineCap = 'round';
       for (const [dx, sign] of [
-        [0.5, 1],
-        [0.5, -1],
-        [-0.5, 1],
-        [-0.5, -1],
+        [0.45, 1],
+        [0.45, -1],
+        [-0.45, 1],
+        [-0.45, -1],
       ]) {
-        ctx.strokeStyle = '#4c5a2e';
-        ctx.lineWidth = Math.max(1, zoom * 0.5);
+        const fx = size * (dx + (dx > 0 ? 0.28 : -0.28)) + sway * sign * size * 0.08;
+        const fy = sign * size * 0.55;
         ctx.beginPath();
-        ctx.moveTo(size * dx, 0);
-        ctx.lineTo(size * dx, sign * size * 0.62);
+        ctx.moveTo(size * dx, sign * size * 0.14);
+        ctx.lineTo(fx, fy);
+        for (const toe of [-0.14, 0, 0.14]) {
+          ctx.moveTo(fx, fy);
+          ctx.lineTo(fx + size * toe, fy + sign * size * 0.1);
+        }
         ctx.stroke();
+      }
+      const body = ctx.createLinearGradient(0, -size * 0.24, 0, size * 0.24);
+      body.addColorStop(0, '#4d5c30');
+      body.addColorStop(0.5, '#87915a');
+      body.addColorStop(1, '#4d5c30');
+      ctx.fillStyle = body;
+      ctx.beginPath();
+      ctx.moveTo(size * 0.72, 0);
+      ctx.quadraticCurveTo(size * 0.3, -size * 0.28, -size * 0.6, -size * 0.1);
+      ctx.quadraticCurveTo(
+        -size * 1.3,
+        sway * size * 0.28 - size * 0.03,
+        -size * 1.9,
+        sway * size * 0.1,
+      );
+      ctx.quadraticCurveTo(-size * 1.3, sway * size * 0.28 + size * 0.03, -size * 0.6, size * 0.1);
+      ctx.quadraticCurveTo(size * 0.3, size * 0.28, size * 0.72, 0);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.ellipse(size * 0.92, 0, size * 0.28, size * 0.16, 0, 0, 6.3);
+      ctx.fill();
+      ctx.fillStyle = '#17120a';
+      for (const side of [-1, 1]) {
+        ctx.beginPath();
+        ctx.arc(size * 1, side * size * 0.1, Math.max(0.6, size * 0.025), 0, 6.3);
+        ctx.fill();
       }
       break;
     }

@@ -78,6 +78,7 @@ function clickTool(app, e) {
     case 'inspect': {
       const ant = pickAnt(app, e);
       app.renderer.selected = ant;
+      app.renderer.selectedGen = ant >= 0 ? app.world.ants.gen[ant] : 0;
       if (ant < 0) app.renderer.follow = -1;
       break;
     }

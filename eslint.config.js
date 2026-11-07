@@ -23,6 +23,7 @@ const browserGlobals = {
   FileReader: 'readonly',
   OffscreenCanvas: 'readonly',
   ImageData: 'readonly',
+  DOMMatrix: 'readonly',
   btoa: 'readonly',
   atob: 'readonly',
   navigator: 'readonly',

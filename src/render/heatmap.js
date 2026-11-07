@@ -73,6 +73,8 @@ export const NEST_HEATMAPS = {
   brood: { label: 'Brood scent', field: 'brood', ramp: [250, 180, 170], max: 14 },
 };
 
+const TRAIL_MAX_ALPHA = 105;
+
 export function makeOverlay(w, h) {
   const canvas = document.createElement('canvas');
   canvas.width = w;
@@ -157,8 +159,10 @@ export function paintGroundOverlay(overlay, world) {
         px[j] = 235;
         px[j + 1] = 200;
         px[j + 2] = 130;
-        const a = f * 5;
-        px[j + 3] = a > 60 ? 60 : a;
+        // Faint where one ant passed, plain where hundreds did: the trail network should read as
+        // shapes when zoomed out, without a heatmap.
+        const a = 12 + f * 7;
+        px[j + 3] = a > TRAIL_MAX_ALPHA ? TRAIL_MAX_ALPHA : a;
       } else {
         px[j + 3] = 0;
       }

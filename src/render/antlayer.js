@@ -60,6 +60,8 @@ export function drawAntLayer(ctx, world, layer, view, tick, selected) {
     else buckets.normal[A.colony[i]][counts[A.colony[i]]++] = i;
   }
 
+  // Ants are drawn a little smaller in the nest, where the tunnels would otherwise be too narrow.
+  const az = z * (view.antScale ?? 1);
   const useDetail = z >= LOD_BODY && visible <= MAX_BODIES;
   const useBody = !useDetail && z >= LOD_DOT && visible <= MAX_BODIES;
   if (useDetail) {
@@ -68,7 +70,7 @@ export function drawAntLayer(ctx, world, layer, view, tick, selected) {
       const list = buckets.normal[c];
       for (let k = 0; k < counts[c]; k++) {
         const i = list[k];
-        drawAnt(ctx, A, i, A.x[i] * z + ox, A.y[i] * z + oy, z, base, tick);
+        drawAnt(ctx, A, i, A.x[i] * z + ox, A.y[i] * z + oy, az, base, tick);
       }
     }
     for (let k = 0; k < ladenCount; k++) {
@@ -79,7 +81,7 @@ export function drawAntLayer(ctx, world, layer, view, tick, selected) {
         i,
         A.x[i] * z + ox,
         A.y[i] * z + oy,
-        z,
+        az,
         colonyColour(world, A.colony[i]),
         tick,
       );
@@ -92,13 +94,13 @@ export function drawAntLayer(ctx, world, layer, view, tick, selected) {
         i,
         A.x[i] * z + ox,
         A.y[i] * z + oy,
-        z,
+        az,
         colonyColour(world, A.colony[i]),
         tick,
       );
     }
   } else if (useBody) {
-    const body = z * 0.32;
+    const body = az * 0.32;
     const drawGroup = (list, n, colour) => {
       if (!n) return;
       ctx.fillStyle = colour;

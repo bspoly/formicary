@@ -8266,6 +8266,7 @@
       else if (A.loadType[i] !== L_NONE) buckets.laden[ladenCount++] = i;
       else buckets.normal[A.colony[i]][counts[A.colony[i]]++] = i;
     }
+    const az = z * (view.antScale ?? 1);
     const useDetail = z >= LOD_BODY && visible <= MAX_BODIES;
     const useBody = !useDetail && z >= LOD_DOT && visible <= MAX_BODIES;
     if (useDetail) {
@@ -8274,7 +8275,7 @@
         const list = buckets.normal[c];
         for (let k = 0; k < counts[c]; k++) {
           const i = list[k];
-          drawAnt(ctx, A, i, A.x[i] * z + ox, A.y[i] * z + oy, z, base, tick);
+          drawAnt(ctx, A, i, A.x[i] * z + ox, A.y[i] * z + oy, az, base, tick);
         }
       }
       for (let k = 0; k < ladenCount; k++) {
@@ -8285,7 +8286,7 @@
           i,
           A.x[i] * z + ox,
           A.y[i] * z + oy,
-          z,
+          az,
           colonyColour(world, A.colony[i]),
           tick
         );
@@ -8298,13 +8299,13 @@
           i,
           A.x[i] * z + ox,
           A.y[i] * z + oy,
-          z,
+          az,
           colonyColour(world, A.colony[i]),
           tick
         );
       }
     } else if (useBody) {
-      const body = z * 0.32;
+      const body = az * 0.32;
       const drawGroup = (list, n, colour) => {
         if (!n) return;
         ctx.fillStyle = colour;
@@ -8449,6 +8450,7 @@
     queen: { label: "Queen scent", field: "queen", ramp: [250, 230, 120], max: 14 },
     brood: { label: "Brood scent", field: "brood", ramp: [250, 180, 170], max: 14 }
   };
+  var TRAIL_MAX_ALPHA = 105;
   function makeOverlay(w, h) {
     const canvas = document.createElement("canvas");
     canvas.width = w;
@@ -8526,8 +8528,8 @@
           px[j] = 235;
           px[j + 1] = 200;
           px[j + 2] = 130;
-          const a = f * 5;
-          px[j + 3] = a > 60 ? 60 : a;
+          const a = 12 + f * 7;
+          px[j + 3] = a > TRAIL_MAX_ALPHA ? TRAIL_MAX_ALPHA : a;
         } else {
           px[j + 3] = 0;
         }
@@ -8776,35 +8778,52 @@
         break;
       }
       case "lizard": {
-        ctx.fillStyle = "#5f6e3c";
-        ctx.beginPath();
-        ctx.ellipse(0, 0, size, size * 0.3, 0, 0, 6.3);
-        ctx.fill();
-        ctx.beginPath();
-        ctx.moveTo(-size * 0.8, -size * 0.12);
-        ctx.quadraticCurveTo(-size * 1.5, Math.sin(tick * 0.2) * size * 0.25, -size * 2.1, 0);
-        ctx.quadraticCurveTo(
-          -size * 1.5,
-          Math.sin(tick * 0.2) * size * 0.25,
-          -size * 0.8,
-          size * 0.12
-        );
-        ctx.fill();
-        ctx.beginPath();
-        ctx.ellipse(size * 1.05, 0, size * 0.28, size * 0.2, 0, 0, 6.3);
-        ctx.fill();
+        const sway = Math.sin(tick * 0.2);
+        ctx.strokeStyle = "#46552b";
+        ctx.lineWidth = Math.max(1, zoom * 0.45);
+        ctx.lineCap = "round";
         for (const [dx, sign] of [
-          [0.5, 1],
-          [0.5, -1],
-          [-0.5, 1],
-          [-0.5, -1]
+          [0.45, 1],
+          [0.45, -1],
+          [-0.45, 1],
+          [-0.45, -1]
         ]) {
-          ctx.strokeStyle = "#4c5a2e";
-          ctx.lineWidth = Math.max(1, zoom * 0.5);
+          const fx = size * (dx + (dx > 0 ? 0.28 : -0.28)) + sway * sign * size * 0.08;
+          const fy = sign * size * 0.55;
           ctx.beginPath();
-          ctx.moveTo(size * dx, 0);
-          ctx.lineTo(size * dx, sign * size * 0.62);
+          ctx.moveTo(size * dx, sign * size * 0.14);
+          ctx.lineTo(fx, fy);
+          for (const toe of [-0.14, 0, 0.14]) {
+            ctx.moveTo(fx, fy);
+            ctx.lineTo(fx + size * toe, fy + sign * size * 0.1);
+          }
           ctx.stroke();
+        }
+        const body = ctx.createLinearGradient(0, -size * 0.24, 0, size * 0.24);
+        body.addColorStop(0, "#4d5c30");
+        body.addColorStop(0.5, "#87915a");
+        body.addColorStop(1, "#4d5c30");
+        ctx.fillStyle = body;
+        ctx.beginPath();
+        ctx.moveTo(size * 0.72, 0);
+        ctx.quadraticCurveTo(size * 0.3, -size * 0.28, -size * 0.6, -size * 0.1);
+        ctx.quadraticCurveTo(
+          -size * 1.3,
+          sway * size * 0.28 - size * 0.03,
+          -size * 1.9,
+          sway * size * 0.1
+        );
+        ctx.quadraticCurveTo(-size * 1.3, sway * size * 0.28 + size * 0.03, -size * 0.6, size * 0.1);
+        ctx.quadraticCurveTo(size * 0.3, size * 0.28, size * 0.72, 0);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.ellipse(size * 0.92, 0, size * 0.28, size * 0.16, 0, 0, 6.3);
+        ctx.fill();
+        ctx.fillStyle = "#17120a";
+        for (const side of [-1, 1]) {
+          ctx.beginPath();
+          ctx.arc(size * 1, side * size * 0.1, Math.max(0.6, size * 0.025), 0, 6.3);
+          ctx.fill();
         }
         break;
       }
@@ -8993,7 +9012,7 @@
           const leaf = valueNoise(fx * 0.8 + 11, fy * 0.8, 2);
           r += (leaf - 0.4) * 80;
           g += (leaf - 0.5) * 34;
-          k += (hash(x / 3 | 0, y / 3 | 0) - 0.5) * 0.25;
+          k += (valueNoise(fx * 3.1, fy * 3.1, 2) - 0.5) * 0.3;
         } else if (type === TR_STONE) {
           const crack = valueNoise(fx * 0.9, fy * 0.9, 3);
           k = 0.7 + crack * 0.55 + (grain - 0.5) * 0.08;
@@ -9008,7 +9027,7 @@
           const mortar = fy * 0.5 % 1 < 0.1 || (fx * 0.5 + brickY % 2) % 2 < 0.1;
           k = mortar ? 0.62 : 0.85 + hash(brickX, brickY) * 0.25 + (grain - 0.5) * 0.1;
         } else if (type === TR_PATH || type === TR_BARE) {
-          k += (hash(x / 2 | 0, y / 2 | 0) - 0.5) * 0.14;
+          k += (valueNoise(fx * 4.3, fy * 4.3, 2) - 0.5) * 0.16;
         }
         const d = shadowDist[(fy | 0) * w + (fx | 0)];
         if (d > 0 && d < 5) k *= 0.62 + d / 5 * 0.38;
@@ -9097,6 +9116,23 @@
     [SOIL_STONE]: [108, 104, 100],
     [SOIL_WET]: [62, 66, 70]
   };
+  function makeGrainTile(size = 128) {
+    const canvas = makeCanvas(size, size);
+    const ctx = canvas.getContext("2d");
+    const img = ctx.createImageData(size, size);
+    for (let y = 0; y < size; y++) {
+      for (let x = 0; x < size; x++) {
+        const v = 128 + (hash(x, y) - 0.5) * 90 + (hash(x >> 1, y >> 1) - 0.5) * 60;
+        const j = (y * size + x) * 4;
+        img.data[j] = v;
+        img.data[j + 1] = v;
+        img.data[j + 2] = v;
+        img.data[j + 3] = 255;
+      }
+    }
+    ctx.putImageData(img, 0, 0);
+    return canvas;
+  }
   function renderSoil(nest, scale = 6) {
     const { w, h, soil } = nest;
     const pw = w * scale;
@@ -9136,6 +9172,9 @@
 
   // src/render/renderer.js
   var TERRAIN_SCALE = 6;
+  var NEST_ANT_SCALE = 0.72;
+  var GRAIN_FROM_ZOOM = 7;
+  var GRAIN_ALPHA = 0.3;
   var SOIL_SCALE = 6;
   var OVERLAY_PERIOD_FRAMES = 8;
   var HEAT_PERIOD_FRAMES = 12;
@@ -9253,6 +9292,7 @@
     const s = world.surface;
     if (r.frame % OVERLAY_PERIOD_FRAMES === 0) paintGroundOverlay(r.ground, world);
     drawGroundImage(ctx, r, r.ground.canvas, world, view);
+    drawGrain(r, ctx, view);
     drawBarriers(ctx, s, view);
     if (r.heatmap !== "none") {
       if (r.frame % HEAT_PERIOD_FRAMES === 0) paintSurfaceHeatmap(r.heat, world, r.heatmap);
@@ -9277,6 +9317,17 @@
     drawCorpses(ctx, world, view, 0);
     if (!r.terrarium) drawGhost(r, ctx, view);
     atmosphere(r, world);
+  }
+  function drawGrain(r, ctx, view) {
+    if (view.z < GRAIN_FROM_ZOOM) return;
+    r.grain = r.grain ?? ctx.createPattern(makeGrainTile(), "repeat");
+    r.grain.setTransform(new DOMMatrix().translate(view.ox, view.oy).scale(view.z / GRAIN_FROM_ZOOM));
+    ctx.save();
+    ctx.globalCompositeOperation = "overlay";
+    ctx.globalAlpha = Math.min(GRAIN_ALPHA, (view.z - GRAIN_FROM_ZOOM) * 0.1);
+    ctx.fillStyle = r.grain;
+    ctx.fillRect(0, 0, view.w, view.h);
+    ctx.restore();
   }
   function drawBarriers(ctx, s, view) {
     const { w, h, terrain, bridge } = s;
@@ -9459,6 +9510,11 @@
     }
     ctx.stroke();
   }
+  function touchesAir(nest, i) {
+    const { w, soil } = nest;
+    const x = i % w;
+    return x > 0 && soil[i - 1] === 0 || x < w - 1 && soil[i + 1] === 0 || i >= w && soil[i - w] === 0 || i + w < soil.length && soil[i + w] === 0;
+  }
   function paintAir(r, nest) {
     const px = r.air.img.data;
     const n = nest.w * nest.h;
@@ -9481,6 +9537,11 @@
           px[j + 2] = 16;
         }
         px[j + 3] = 255;
+      } else if (touchesAir(nest, i)) {
+        px[j] = 30;
+        px[j + 1] = 19;
+        px[j + 2] = 12;
+        px[j + 3] = 130;
       } else if (nest.plan[i] > 0) {
         px[j] = 180;
         px[j + 1] = 140;
@@ -9510,7 +9571,8 @@
       ox: r.width / 2 - cam.x * cam.z,
       oy: r.height / 2 - cam.y * cam.z,
       w: r.width,
-      h: r.height
+      h: r.height,
+      antScale: NEST_ANT_SCALE
     };
     const light = daylight(world.tick);
     const skyTop = view.oy - SKY_HEIGHT_CELLS * view.z;
@@ -9529,7 +9591,8 @@
     for (let x = 0; x < nest.w; x += 0.33) {
       const sx = x * view.z + view.ox;
       if (sx < 0 || sx > r.width) continue;
-      const blade = (Math.sin(x * 57.3) * 0.5 + 0.5) * view.z * 1.5 + view.z * 0.4;
+      const roll = Math.sin(Math.floor(x * 3) * 12.9898) * 43758.5453;
+      const blade = (roll - Math.floor(roll)) * view.z * 1.5 + view.z * 0.4;
       ctx.moveTo(sx, view.oy - view.z * 0.4);
       ctx.lineTo(
         sx + Math.sin(world.tick * 0.02 + x) * view.z * 0.2 * (1 + world.weather.windX),
@@ -10328,7 +10391,7 @@
     const height = byId("hud").offsetHeight;
     if (height && height !== app.ui.hudHeight) {
       app.ui.hudHeight = height;
-      document.documentElement.style.setProperty("--hud-h", `px`);
+      document.documentElement.style.setProperty("--hud-h", `${height}px`);
     }
     const c = w.colonies[0].counts;
     const colony = w.colonies[0];
@@ -10418,6 +10481,7 @@
       case "inspect": {
         const ant = pickAnt(app, e);
         app.renderer.selected = ant;
+        app.renderer.selectedGen = ant >= 0 ? app.world.ants.gen[ant] : 0;
         if (ant < 0) app.renderer.follow = -1;
         break;
       }
@@ -10622,19 +10686,61 @@
     "a corpse",
     "brood"
   ];
+  var parts = null;
+  function build(app, box) {
+    const r = app.renderer;
+    const title = el("h3", {});
+    const facts = el("dl", {});
+    const history = el("ol", {});
+    const follow = el(
+      "button",
+      {
+        on: {
+          click: () => {
+            r.follow = r.follow === r.selected ? -1 : r.selected;
+          }
+        }
+      },
+      "Follow"
+    );
+    const close = el(
+      "button",
+      {
+        on: {
+          click: () => {
+            r.selected = -1;
+            r.follow = -1;
+          }
+        }
+      },
+      "Close"
+    );
+    clear(box);
+    box.append(title, facts, history, el("div", { class: "row" }, follow, close));
+    parts = { title, facts, history, follow };
+  }
+  function selectedAnt(r, A) {
+    const i = r.selected;
+    if (i < 0) return -1;
+    if (!A.alive[i] || A.gen[i] !== r.selectedGen) {
+      r.selected = -1;
+      if (r.follow === i) r.follow = -1;
+      return -1;
+    }
+    return i;
+  }
   function renderInspector(app) {
     const box = byId("inspector");
     const r = app.renderer;
-    const i = r.selected;
     const w = app.world;
     const A = w.ants;
-    if (i < 0 || !A.alive[i]) {
-      if (i >= 0) r.selected = -1;
+    const i = selectedAnt(r, A);
+    if (i < 0) {
       box.classList.add("hidden");
       return;
     }
     box.classList.remove("hidden");
-    clear(box);
+    if (!parts) build(app, box);
     const colony = w.colonies[A.colony[i]];
     const days2 = A.age[i] / TICKS_PER_DAY;
     const life = A.life[i] / TICKS_PER_DAY;
@@ -10648,63 +10754,35 @@
         A.load[i] > 0 ? `${A.load[i].toFixed(1)} of ${LOAD_NAMES[A.loadType[i]]}` : LOAD_NAMES[A.loadType[i]]
       ],
       ["Crop", `${Math.round(A.crop[i] * 100)}%`],
-      ["Health", `${Math.round(Math.min(1, A.health[i]) * 100)}%`]
+      ["Health", `${Math.round(A.health[i] / Math.max(1e-6, A.maxHealth[i]) * 100)}%`]
     ];
     if (A.infection[i] > 0) rows.push(["Infection", `${Math.round(A.infection[i] * 100)}%`]);
     rows.push([
       "Remembers",
       A.memQ[i] > 0 ? `food at ${Math.round(A.memX[i])}, ${Math.round(A.memY[i])}` : "no food site"
     ]);
-    const history = [];
+    const past = [];
     const base = i * HISTORY_LEN;
     for (let k = 0; k < HISTORY_LEN; k++) {
       const v = A.history[base + k];
-      if (v > 0) history.push(v);
+      if (v > 0) past.push(v);
     }
-    history.sort((a, b) => b - a);
-    const lines = history.map((v) => {
-      const tick = Math.floor(v / 64);
-      const code = v % 64;
-      const what = code < NUM_TASKS ? `took up ${TASK_NAMES[code]}` : STATE_NAMES[code - 32] ?? "";
-      return el("li", {}, `Day ${Math.floor(tick / TICKS_PER_DAY)}: ${what}`);
-    });
-    box.append(
-      el("h3", {}, `${CASTE_NAMES[A.caste[i]]} #${i}`),
-      el(
-        "dl",
-        {},
-        rows.flatMap(([a, b]) => [el("dt", {}, a), el("dd", {}, b)])
-      ),
-      lines.length ? el("ol", {}, lines) : null,
-      el(
-        "div",
-        { class: "row" },
-        el(
-          "button",
-          {
-            class: r.follow === i ? "on" : "",
-            on: {
-              click: () => {
-                r.follow = r.follow === i ? -1 : i;
-              }
-            }
-          },
-          r.follow === i ? "Following" : "Follow"
-        ),
-        el(
-          "button",
-          {
-            on: {
-              click: () => {
-                r.selected = -1;
-                r.follow = -1;
-              }
-            }
-          },
-          "Close"
-        )
-      )
+    past.sort((a, b) => b - a);
+    parts.title.textContent = `${CASTE_NAMES[A.caste[i]]} #${i}`;
+    clear(parts.facts);
+    parts.facts.append(...rows.flatMap(([a, b]) => [el("dt", {}, a), el("dd", {}, b)]));
+    clear(parts.history);
+    parts.history.append(
+      ...past.map((v) => {
+        const tick = Math.floor(v / 64);
+        const code = v % 64;
+        const what = code < NUM_TASKS ? `took up ${TASK_NAMES[code]}` : STATE_NAMES[code - 32] ?? "";
+        return el("li", {}, `Day ${Math.floor(tick / TICKS_PER_DAY)}: ${what}`);
+      })
     );
+    const following = r.follow === i;
+    parts.follow.classList.toggle("on", following);
+    parts.follow.textContent = following ? "Following" : "Follow";
   }
 
   // src/ui/onboarding.js
@@ -11522,6 +11600,7 @@
       scenario: null
     };
     window.__formicary = app;
+    app.debug = { spawnHazard };
     app.newGame = (opts) => beginWorld(app, () => createWorld(opts), opts.mode ?? "sandbox");
     app.newScenario = (id, seed) => beginWorld(app, () => createScenarioWorld(id, seed), "campaign");
     app.toast = (text) => toast(app, text);

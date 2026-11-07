@@ -129,7 +129,7 @@ export function renderTerrain(surface, scale = 4) {
         const leaf = valueNoise(fx * 0.8 + 11, fy * 0.8, 2);
         r += (leaf - 0.4) * 80;
         g += (leaf - 0.5) * 34;
-        k += (hash((x / 3) | 0, (y / 3) | 0) - 0.5) * 0.25;
+        k += (valueNoise(fx * 3.1, fy * 3.1, 2) - 0.5) * 0.3;
       } else if (type === TR_STONE) {
         const crack = valueNoise(fx * 0.9, fy * 0.9, 3);
         k = 0.7 + crack * 0.55 + (grain - 0.5) * 0.08;
@@ -144,7 +144,7 @@ export function renderTerrain(surface, scale = 4) {
         const mortar = (fy * 0.5) % 1 < 0.1 || (fx * 0.5 + (brickY % 2)) % 2 < 0.1;
         k = mortar ? 0.62 : 0.85 + hash(brickX, brickY) * 0.25 + (grain - 0.5) * 0.1;
       } else if (type === TR_PATH || type === TR_BARE) {
-        k += (hash((x / 2) | 0, (y / 2) | 0) - 0.5) * 0.14;
+        k += (valueNoise(fx * 4.3, fy * 4.3, 2) - 0.5) * 0.16;
       }
       // Soft contact shadow on the ground around solids.
       const d = shadowDist[(fy | 0) * w + (fx | 0)];
@@ -240,6 +240,28 @@ const SOIL_COLOURS = {
   [SOIL_STONE]: [108, 104, 100],
   [SOIL_WET]: [62, 66, 70],
 };
+
+/**
+ * A small tile of fine grain, laid over the ground at screen resolution when zoomed in. The ground
+ * texture has a fixed size, so without this it dissolves into soft blur at macro range.
+ */
+export function makeGrainTile(size = 128) {
+  const canvas = makeCanvas(size, size);
+  const ctx = canvas.getContext('2d');
+  const img = ctx.createImageData(size, size);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const v = 128 + (hash(x, y) - 0.5) * 90 + (hash(x >> 1, y >> 1) - 0.5) * 60;
+      const j = (y * size + x) * 4;
+      img.data[j] = v;
+      img.data[j + 1] = v;
+      img.data[j + 2] = v;
+      img.data[j + 3] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  return canvas;
+}
 
 /** The undisturbed soil, for the ant farm view. Rendered once, per nest. */
 export function renderSoil(nest, scale = 6) {

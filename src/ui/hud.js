@@ -154,7 +154,7 @@ export function renderHud(app) {
   const height = byId('hud').offsetHeight;
   if (height && height !== app.ui.hudHeight) {
     app.ui.hudHeight = height;
-    document.documentElement.style.setProperty('--hud-h', `px`);
+    document.documentElement.style.setProperty('--hud-h', `${height}px`);
   }
   const c = w.colonies[0].counts;
   const colony = w.colonies[0];
